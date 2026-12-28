@@ -341,16 +341,27 @@ fun InventoryScreen(store: InventoryStore) {
                                                 }
                                             },
                                             onDrag = { change, _ ->
-                                                val currentId = draggingId ?: return@detectDragGesturesAfterLongPress
+                                                if (draggingId == null) return@detectDragGesturesAfterLongPress
                                                 change.consume()
                                                 dragPos = change.position
-                                                val targetItem = itemAtPosition(change.position)
-                                                if (targetItem != null && targetItem.id != currentId) {
-                                                    store.moveItem(currentId, targetItem.id)
-                                                }
                                             },
                                             onDragEnd = {
-                                                if (draggingId != null) Sounds.pickup()
+                                                val currentId = draggingId
+                                                if (currentId != null) {
+                                                    val dropIdx = indexAtPosition(dragPos)
+                                                    if (dropIdx != null) {
+                                                        val targetItem = currentShown.getOrNull(dropIdx)
+                                                        if (targetItem != null && targetItem.id != currentId) {
+                                                            store.moveItem(currentId, targetItem.id)
+                                                        } else if (targetItem == null) {
+                                                            val lastItem = currentShown.lastOrNull()
+                                                            if (lastItem != null && lastItem.id != currentId) {
+                                                                store.moveItem(currentId, lastItem.id)
+                                                            }
+                                                        }
+                                                    }
+                                                    Sounds.pickup()
+                                                }
                                                 draggingId = null
                                             },
                                             onDragCancel = { draggingId = null }
