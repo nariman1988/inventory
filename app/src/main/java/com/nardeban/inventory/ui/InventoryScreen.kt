@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,6 +55,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import com.nardeban.inventory.audio.Sounds
 import com.nardeban.inventory.data.DEFAULT_CONTAINER
@@ -289,25 +292,47 @@ fun InventoryScreen(store: InventoryStore) {
                             val minRows = if (tab == null) TOTAL_SLOTS / cols else 6
                             val rows = maxOf((shown.size + cols - 1) / cols, minRows)
 
-                            fun itemAtPosition(pos: Offset): Item? {
+                            val currentShown by rememberUpdatedState(shown)
+                            val currentCanReorder by rememberUpdatedState(canReorder)
+                            val currentTab by rememberUpdatedState(tab)
+                            val currentContainer by rememberUpdatedState(container)
+
+                            fun indexAtPosition(pos: Offset): Int? {
                                 val hit = gridState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
                                     pos.x >= info.offset.x &&
                                         pos.x <= info.offset.x + info.size.width &&
                                         pos.y >= info.offset.y &&
                                         pos.y <= info.offset.y + info.size.height
-                                } ?: return null
-                                return shown.getOrNull(hit.index)
+                                }
+                                return hit?.index
                             }
+
+                            fun itemAtPosition(pos: Offset): Item? =
+                                indexAtPosition(pos)?.let { currentShown.getOrNull(it) }
 
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(cols),
                                 state = gridState,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .pointerInput(canReorder, container, tab) {
-                                        if (!canReorder) return@pointerInput
+                                    .pointerInput(Unit) {
+                                        detectTapGestures(
+                                            onTap = { tapOffset ->
+                                                val idx = indexAtPosition(tapOffset) ?: return@detectTapGestures
+                                                val item = currentShown.getOrNull(idx)
+                                                Sounds.click()
+                                                if (item == null) {
+                                                    editor = EditorTarget(null, currentTab, currentContainer)
+                                                } else {
+                                                    detailId = item.id
+                                                }
+                                            }
+                                        )
+                                    }
+                                    .pointerInput(Unit) {
                                         detectDragGesturesAfterLongPress(
                                             onDragStart = { startOffset ->
+                                                if (!currentCanReorder) return@detectDragGesturesAfterLongPress
                                                 val hitItem = itemAtPosition(startOffset)
                                                 if (hitItem != null) {
                                                     draggingId = hitItem.id
@@ -316,17 +341,28 @@ fun InventoryScreen(store: InventoryStore) {
                                                 }
                                             },
                                             onDrag = { change, _ ->
-                                                val currentId = draggingId ?: return@detectDragGesturesAfterLongPress
+                                                if (draggingId == null) return@detectDragGesturesAfterLongPress
                                                 change.consume()
                                                 dragPos = change.position
-                                                val targetItem = itemAtPosition(change.position)
-                                                if (targetItem != null && targetItem.id != currentId) {
-                                                    store.moveItem(currentId, targetItem.id)
-                                                }
                                             },
                                             onDragEnd = {
+                                                val currentId = draggingId
+                                                if (currentId != null) {
+                                                    val dropIdx = indexAtPosition(dragPos)
+                                                    if (dropIdx != null) {
+                                                        val targetItem = currentShown.getOrNull(dropIdx)
+                                                        if (targetItem != null && targetItem.id != currentId) {
+                                                            store.moveItem(currentId, targetItem.id)
+                                                        } else if (targetItem == null) {
+                                                            val lastItem = currentShown.lastOrNull()
+                                                            if (lastItem != null && lastItem.id != currentId) {
+                                                                store.moveItem(currentId, lastItem.id)
+                                                            }
+                                                        }
+                                                    }
+                                                    Sounds.pickup()
+                                                }
                                                 draggingId = null
-                                                Sounds.pickup()
                                             },
                                             onDragCancel = { draggingId = null }
                                         )
@@ -350,10 +386,7 @@ fun InventoryScreen(store: InventoryStore) {
                                                     else -> item.name
                                                 }
                                             },
-                                        onClick = {
-                                            if (item == null) editor = EditorTarget(null, tab, container)
-                                            else detailId = item.id
-                                        }
+                                        onClick = null
                                     ) {
                                         if (item != null) ItemIcon(item, store, slotSize)
                                     }
@@ -361,10 +394,11 @@ fun InventoryScreen(store: InventoryStore) {
                             }
                             val draggedItem = draggingId?.let { id -> shown.firstOrNull { it.id == id } }
                             if (draggedItem != null) {
-                                val floatSize = slotSize * 1.2f
+                                val floatSize = slotSize * 1.25f
                                 val halfPx = with(LocalDensity.current) { (floatSize / 2).toPx() }
                                 Box(
                                     Modifier
+                                        .zIndex(10f)
                                         .offset {
                                             IntOffset(
                                                 (dragPos.x - halfPx).roundToInt(),
