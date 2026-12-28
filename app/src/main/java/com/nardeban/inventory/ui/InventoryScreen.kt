@@ -72,7 +72,7 @@ data class EditorTarget(
 @Composable
 fun rememberItemBitmap(store: InventoryStore, file: String?): ImageBitmap? =
     remember(file) {
-        file?.let { BitmapFactory.decodeFile(store.imageFile(it).path)?.asImageBitmap() }
+        file?.let { store.loadIconBitmap(it)?.asImageBitmap() }
     }
 
 /** Picture (or first letter if there is none) plus the stack count in the bottom-right corner. */

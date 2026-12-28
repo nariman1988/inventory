@@ -16,6 +16,9 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 const val MAX_STACK = 64
+const val ASSET_ICON_PREFIX = "asset:"
+private const val ASSET_ICON_DIR = "item_icons"
+private val ICON_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp")
 private const val ICON_SIZE = 128
 private const val PREVIEW_MAX_SIZE = 1024
 
@@ -194,7 +197,30 @@ class InventoryStore(context: Context) {
 
     fun imageFile(name: String) = File(imageDir, name)
 
+    /** Lists bundled default item icons from app/src/main/assets/item_icons/ as "asset:<filename>". */
+    fun defaultIcons(): List<String> = try {
+        appContext.assets.list(ASSET_ICON_DIR).orEmpty()
+            .filter { it.substringAfterLast('.', "").lowercase() in ICON_EXTENSIONS }
+            .sortedBy { it.lowercase() }
+            .map { "$ASSET_ICON_PREFIX$it" }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    /** Decodes an item icon from either app storage or bundled assets. */
+    fun loadIconBitmap(name: String): Bitmap? = try {
+        if (name.startsWith(ASSET_ICON_PREFIX)) {
+            val assetName = name.removePrefix(ASSET_ICON_PREFIX)
+            appContext.assets.open("$ASSET_ICON_DIR/$assetName").use { BitmapFactory.decodeStream(it) }
+        } else {
+            BitmapFactory.decodeFile(imageFile(name).path)
+        }
+    } catch (_: Exception) {
+        null
+    }
+
     fun deleteImage(name: String) {
+        if (name.startsWith(ASSET_ICON_PREFIX)) return
         File(imageDir, name).delete()
     }
 
@@ -298,14 +324,17 @@ class InventoryStore(context: Context) {
                     zip.putNextEntry(ZipEntry("inventory.json"))
                     zip.write(root.toString().toByteArray())
                     zip.closeEntry()
-                    items.mapNotNull { it.imageFile }.distinct().forEach { name ->
-                        val file = File(imageDir, name)
-                        if (file.exists()) {
-                            zip.putNextEntry(ZipEntry("images/$name"))
-                            file.inputStream().use { it.copyTo(zip) }
-                            zip.closeEntry()
+                    items.mapNotNull { it.imageFile }
+                        .filterNot { it.startsWith(ASSET_ICON_PREFIX) }
+                        .distinct()
+                        .forEach { name ->
+                            val file = File(imageDir, name)
+                            if (file.exists()) {
+                                zip.putNextEntry(ZipEntry("images/$name"))
+                                file.inputStream().use { it.copyTo(zip) }
+                                zip.closeEntry()
+                            }
                         }
-                    }
                 }
             }
             true
@@ -362,7 +391,14 @@ class InventoryStore(context: Context) {
                 arr = JSONArray(data)
             }
             val restored = parseItems(arr).map { item ->
-                item.copy(imageFile = item.imageFile?.let { imageMap[it] })
+                val img = item.imageFile
+                item.copy(
+                    imageFile = when {
+                        img == null -> null
+                        img.startsWith(ASSET_ICON_PREFIX) -> img
+                        else -> imageMap[img]
+                    }
+                )
             }
             restored.forEach { item ->
                 if (restoredContainers.none { it.equals(item.container, ignoreCase = true) }) {

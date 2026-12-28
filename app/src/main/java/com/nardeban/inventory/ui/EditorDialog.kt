@@ -63,6 +63,8 @@ fun EditorDialog(
     var description by remember { mutableStateOf(original?.description ?: "") }
     var confirmDelete by remember { mutableStateOf(false) }
     var pendingCrop by remember { mutableStateOf<Bitmap?>(null) }
+    var showPresets by remember { mutableStateOf(false) }
+    val defaultIcons = remember { store.defaultIcons() }
     // pictures imported during this edit, so they can be cleaned up if the edit is cancelled
     val imported = remember { mutableStateListOf<String>() }
     val scope = rememberCoroutineScope()
@@ -124,6 +126,18 @@ fun EditorDialog(
         )
     }
 
+    if (showPresets) {
+        DefaultIconDialog(
+            store = store,
+            icons = defaultIcons,
+            onSelect = { key ->
+                imageFile?.let { dropImported(it) }
+                imageFile = key
+            },
+            onClose = { showPresets = false }
+        )
+    }
+
     Dialog(
         onDismissRequest = { cancel() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -165,6 +179,9 @@ fun EditorDialog(
                             }, minHeight = 32.dp)
                         } else {
                             McText("Picture")
+                        }
+                        if (defaultIcons.isNotEmpty()) {
+                            McButton("Preset", { showPresets = true }, minHeight = 32.dp)
                         }
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
