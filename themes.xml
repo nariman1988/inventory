@@ -1,5 +1,0 @@
-<resources>
-    <style name="Theme.Inventory" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/loading_red</item>
-    </style>
-</resources>
