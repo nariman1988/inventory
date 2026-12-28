@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nardeban.inventory.R
@@ -38,6 +39,16 @@ import com.nardeban.inventory.audio.Sounds
 import kotlin.math.roundToInt
 
 val McFont = FontFamily(Font(R.font.pixel))
+val McFontFa = FontFamily(Font(R.font.pixel_fa))
+
+fun containsPersian(text: String): Boolean = text.any { c ->
+    c in '\u0600'..'\u06FF' ||
+        c in '\u0750'..'\u077F' ||
+        c in '\uFB50'..'\uFDFF' ||
+        c in '\uFE70'..'\uFEFF'
+}
+
+fun fontFor(text: String): FontFamily = if (containsPersian(text)) McFontFa else McFont
 
 object Mc {
     val LoadingRed = Color(0xFFEF323D)
@@ -95,8 +106,9 @@ fun McText(
         text = text,
         modifier = modifier,
         maxLines = maxLines,
+        overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
         style = TextStyle(
-            fontFamily = McFont,
+            fontFamily = fontFor(text),
             fontSize = fontSize,
             color = color,
             textAlign = textAlign,
@@ -155,7 +167,8 @@ fun McButton(
     highlighted: Boolean = false,
     face: Color = Mc.Button,
     size: Dp = 16.dp,
-    minHeight: Dp = 40.dp
+    minHeight: Dp = 40.dp,
+    maxLines: Int = 1
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -169,13 +182,14 @@ fun McButton(
             .heightIn(min = minHeight)
             .mcBevel(bg, if (enabled) Mc.ButtonLight else Color(0xFF5A5A5A), Mc.ButtonDark, edge = 2.dp, outline = 2.dp)
             .clickable(interactionSource = source, indication = null, enabled = enabled, onClick = { Sounds.click(); onClick() })
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         McText(
             text, size = size,
             color = if (enabled) Color.White else Color(0xFF9A9A9A),
-            shadow = enabled
+            shadow = enabled,
+            maxLines = maxLines
         )
     }
 }
@@ -204,7 +218,7 @@ fun McField(
         minLines = if (singleLine) 1 else 3,
         maxLines = if (singleLine) 1 else 5,
         textStyle = TextStyle(
-            fontFamily = McFont, fontSize = fontSize, color = Color.White, textAlign = textAlign
+            fontFamily = fontFor(value), fontSize = fontSize, color = Color.White, textAlign = textAlign
         ),
         cursorBrush = SolidColor(Color.White),
         keyboardOptions = KeyboardOptions(
