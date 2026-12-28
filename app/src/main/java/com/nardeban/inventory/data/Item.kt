@@ -9,5 +9,6 @@ data class Item(
     val count: Int,
     val imageFile: String? = null,
     val description: String = "",
-    val container: String = DEFAULT_CONTAINER
+    val container: String = DEFAULT_CONTAINER,
+    val slot: Int = -1
 )

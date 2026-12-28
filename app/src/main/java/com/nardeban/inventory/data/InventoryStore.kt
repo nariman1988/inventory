@@ -53,7 +53,8 @@ class InventoryStore(context: Context) {
                     count = o.optInt("count", 1).coerceIn(1, MAX_STACK),
                     imageFile = if (o.isNull("image")) null else o.optString("image").ifBlank { null },
                     description = o.optString("description", ""),
-                    container = o.optString("container", DEFAULT_CONTAINER).ifBlank { DEFAULT_CONTAINER }
+                    container = o.optString("container", DEFAULT_CONTAINER).ifBlank { DEFAULT_CONTAINER },
+                    slot = o.optInt("slot", -1)
                 )
             )
         }
@@ -87,9 +88,37 @@ class InventoryStore(context: Context) {
                     containers.add(item.container)
                 }
             }
+            assignMissingSlots()
         } catch (_: Exception) {
             // corrupted data: start empty rather than crash
         }
+    }
+
+    /** Gives any item with slot < 0 or a colliding slot the first free index in its container. */
+    private fun assignMissingSlots() {
+        var changed = false
+        val usedByContainer = mutableMapOf<String, MutableSet<Int>>()
+        for (i in items.indices) {
+            val item = items[i]
+            val used = usedByContainer.getOrPut(item.container) { mutableSetOf() }
+            if (item.slot < 0 || item.slot in used) {
+                var s = 0
+                while (s in used) s++
+                items[i] = item.copy(slot = s)
+                used.add(s)
+                changed = true
+            } else {
+                used.add(item.slot)
+            }
+        }
+        if (changed) save()
+    }
+
+    fun nextFreeSlot(container: String): Int {
+        val used = items.filter { it.container == container }.map { it.slot }.toSet()
+        var s = 0
+        while (s in used) s++
+        return s
     }
 
     private fun serializeItems(): JSONArray {
@@ -147,13 +176,14 @@ class InventoryStore(context: Context) {
         if (containers.none { it.equals(item.container, ignoreCase = true) }) {
             containers.add(item.container)
         }
-        val idx = items.indexOfFirst { it.id == item.id }
+        val withSlot = if (item.slot < 0) item.copy(slot = nextFreeSlot(item.container)) else item
+        val idx = items.indexOfFirst { it.id == withSlot.id }
         if (idx >= 0) {
             val old = items[idx].imageFile
-            if (old != null && old != item.imageFile) deleteImage(old)
-            items[idx] = item
+            if (old != null && old != withSlot.imageFile) deleteImage(old)
+            items[idx] = withSlot
         } else {
-            items.add(item)
+            items.add(withSlot)
         }
         save()
     }
@@ -182,6 +212,22 @@ class InventoryStore(context: Context) {
             items.add(item)
             save()
         }
+    }
+
+    /** Moves item [fromId] into [targetSlot] (swapping if occupied, leaving gaps if empty). */
+    fun moveToSlot(fromId: String, targetSlot: Int) {
+        if (targetSlot < 0) return
+        val fromIdx = items.indexOfFirst { it.id == fromId }
+        if (fromIdx < 0) return
+        val moving = items[fromIdx]
+        if (moving.slot == targetSlot) return
+        val otherIdx = items.indexOfFirst { it.container == moving.container && it.slot == targetSlot }
+        if (otherIdx >= 0) {
+            val other = items[otherIdx]
+            items[otherIdx] = other.copy(slot = moving.slot)
+        }
+        items[fromIdx] = moving.copy(slot = targetSlot)
+        save()
     }
 
     /** Moves item [fromId] to the position of item [toId] in the backing list. */
