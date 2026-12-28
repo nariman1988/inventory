@@ -39,6 +39,16 @@ import com.nardeban.inventory.audio.Sounds
 import kotlin.math.roundToInt
 
 val McFont = FontFamily(Font(R.font.pixel))
+val McFontFa = FontFamily(Font(R.font.pixel_fa))
+
+fun containsPersian(text: String): Boolean = text.any { c ->
+    c in '\u0600'..'\u06FF' ||
+        c in '\u0750'..'\u077F' ||
+        c in '\uFB50'..'\uFDFF' ||
+        c in '\uFE70'..'\uFEFF'
+}
+
+fun fontFor(text: String): FontFamily = if (containsPersian(text)) McFontFa else McFont
 
 object Mc {
     val LoadingRed = Color(0xFFEF323D)
@@ -98,7 +108,7 @@ fun McText(
         maxLines = maxLines,
         overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
         style = TextStyle(
-            fontFamily = McFont,
+            fontFamily = fontFor(text),
             fontSize = fontSize,
             color = color,
             textAlign = textAlign,
@@ -208,7 +218,7 @@ fun McField(
         minLines = if (singleLine) 1 else 3,
         maxLines = if (singleLine) 1 else 5,
         textStyle = TextStyle(
-            fontFamily = McFont, fontSize = fontSize, color = Color.White, textAlign = textAlign
+            fontFamily = fontFor(value), fontSize = fontSize, color = Color.White, textAlign = textAlign
         ),
         cursorBrush = SolidColor(Color.White),
         keyboardOptions = KeyboardOptions(
