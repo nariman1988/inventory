@@ -24,8 +24,12 @@ jobs:
 
       - name: Verify APK archive
         run: |
-          ls -lh app/build/outputs/apk/debug/app-debug.apk
-          unzip -t app/build/outputs/apk/debug/app-debug.apk | tail -5
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          ls -lh "$APK"
+          sha256sum "$APK"
+          unzip -t "$APK" | tail -5
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then "$APKSIGNER" verify --verbose "$APK"; fi
 
       - uses: actions/upload-artifact@v4
         with:
