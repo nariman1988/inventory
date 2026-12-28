@@ -62,6 +62,16 @@ object MusicPlayer {
         return (bundled + added).sortedBy { it.title.lowercase() }
     }
 
+    fun startAutoPlay(context: Context) {
+        if (player != null) return
+        val appContext = context.applicationContext
+        ensurePrefs(appContext)
+        val list = tracks(appContext)
+        if (list.isEmpty()) return
+        val first = if (shuffle) list[Random.nextInt(list.size)] else list.first()
+        play(appContext, first)
+    }
+
     fun play(context: Context, track: Track) {
         val appContext = context.applicationContext
         ensurePrefs(appContext)

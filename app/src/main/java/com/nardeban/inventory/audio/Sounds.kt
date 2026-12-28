@@ -39,12 +39,13 @@ object Sounds {
                     .build()
             )
             .build()
-        // Crisp Minecraft-style button click: short woody/stone resonant tick
-        clickId = p.load(wav(context, "mc_click", 0.045) { t ->
-            val env = exp(-t * 140.0) * (1.0 - exp(-t * 2500.0))
-            val body = sin(2 * PI * 680.0 * t) * 0.55 + sin(2 * PI * 1420.0 * t) * 0.30
-            val snap = (Random.nextDouble() - 0.5) * 0.35 * exp(-t * 420.0)
-            (body + snap) * env
+        // Classic Minecraft UI button click: dry, snappy woody/stone "tick"
+        clickId = p.load(wav(context, "mc_click_v2", 0.032) { t ->
+            val env = exp(-t * 210.0) * (1.0 - exp(-t * 4500.0))
+            val low = sin(2 * PI * 420.0 * t) * 0.40
+            val mid = sin(2 * PI * 980.0 * t) * 0.50
+            val snap = (Random.nextDouble() - 0.5) * 0.55 * exp(-t * 600.0)
+            (low + mid + snap) * env
         }, 1)
         // Classic hollow rising "pop" for picking up / saving an item
         pickupId = p.load(wav(context, "mc_pickup", 0.10) { t ->
