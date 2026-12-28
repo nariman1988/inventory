@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -48,6 +47,12 @@ fun MusicDialog(onClose: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 McText("Music")
+                McButton(
+                    if (MusicPlayer.shuffle) "Mode: Shuffle" else "Mode: Loop all",
+                    { MusicPlayer.toggleShuffle(context) },
+                    Modifier.fillMaxWidth(),
+                    highlighted = MusicPlayer.shuffle
+                )
                 if (tracks.isEmpty()) McText("No songs yet")
                 tracks.forEach { track ->
                     val playing = MusicPlayer.current == track.key

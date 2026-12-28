@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -18,18 +19,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -37,21 +42,37 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nardeban.inventory.audio.Sounds
+import com.nardeban.inventory.data.DEFAULT_CONTAINER
 import com.nardeban.inventory.data.InventoryStore
 import com.nardeban.inventory.data.Item
+import kotlinx.coroutines.delay
 
 private const val TOTAL_SLOTS = 256
 
-data class EditorTarget(val item: Item?, val defaultCategory: String?)
+/** Grid ordering, cycled with the Sort button. */
+private enum class SortMode(val label: String) {
+    DEFAULT("Default"),
+    NAME("Name"),
+    COUNT("Count")
+}
+
+data class EditorTarget(
+    val item: Item?,
+    val defaultCategory: String?,
+    val defaultContainer: String = DEFAULT_CONTAINER
+)
 
 @Composable
 fun rememberItemBitmap(store: InventoryStore, file: String?): ImageBitmap? =
     remember(file) {
-        file?.let { BitmapFactory.decodeFile(store.imageFile(it).path)?.asImageBitmap() }
+        file?.let { store.loadIconBitmap(it)?.asImageBitmap() }
     }
 
 /** Picture (or first letter if there is none) plus the stack count in the bottom-right corner. */
@@ -132,13 +153,71 @@ fun McTab(label: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 fun InventoryScreen(store: InventoryStore) {
-    var selectedTab by remember { mutableStateOf<String?>(null) }
+    var selectedContainer by rememberSaveable { mutableStateOf(DEFAULT_CONTAINER) }
+    var selectedTab by rememberSaveable { mutableStateOf<String?>(null) }
     var editor by remember { mutableStateOf<EditorTarget?>(null) }
+    var detailId by remember { mutableStateOf<String?>(null) }
     var showMusic by remember { mutableStateOf(false) }
+    var showBackup by remember { mutableStateOf(false) }
+    var showContainers by remember { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var sortOrdinal by rememberSaveable { mutableStateOf(0) }
+    var pendingUndo by remember { mutableStateOf<Item?>(null) }
+    var draggingId by remember { mutableStateOf<String?>(null) }
 
-    val categories = store.items.map { it.category }.distinct().sortedBy { it.lowercase() }
+    val sort = SortMode.entries.getOrElse(sortOrdinal) { SortMode.DEFAULT }
+
+    // Keep selectedContainer valid if it was removed
+    val container = if (selectedContainer in store.containers) selectedContainer else DEFAULT_CONTAINER
+    val containerItems = store.items.filter { it.container == container }
+
+    val categories = containerItems.map { it.category }.distinct().sortedBy { it.lowercase() }
+    val counts = containerItems.groupingBy { it.category }.eachCount()
     val tab = selectedTab?.takeIf { it in categories }
-    val shown = if (tab == null) store.items.toList() else store.items.filter { it.category == tab }
+
+    val q = query.trim()
+    val shown = run {
+        val base = if (tab == null) containerItems else containerItems.filter { it.category == tab }
+        val matching = if (q.isEmpty()) base else base.filter {
+            it.name.contains(q, ignoreCase = true) || it.description.contains(q, ignoreCase = true)
+        }
+        when (sort) {
+            SortMode.DEFAULT -> matching
+            SortMode.NAME -> matching.sortedBy { it.name.lowercase() }
+            SortMode.COUNT -> matching.sortedByDescending { it.count }
+        }
+    }
+    val canReorder = sort == SortMode.DEFAULT && q.isEmpty()
+    val detailItem = detailId?.let { id -> store.items.firstOrNull { it.id == id } }
+    val totalItems = containerItems.sumOf { it.count }
+
+    // Auto-commit pending delete after 6 seconds and remove its image file
+    LaunchedEffect(pendingUndo?.id) {
+        val item = pendingUndo ?: return@LaunchedEffect
+        delay(6000)
+        item.imageFile?.let { file ->
+            if (store.items.none { it.imageFile == file }) {
+                store.deleteImage(file)
+            }
+        }
+        pendingUndo = null
+    }
+
+    fun deleteWithUndo(item: Item) {
+        // Commit any previous pending delete immediately
+        pendingUndo?.imageFile?.let { oldFile ->
+            if (store.items.none { it.imageFile == oldFile }) {
+                store.deleteImage(oldFile)
+            }
+        }
+        val removed = store.removeTemporarily(item.id)
+        if (removed != null) {
+            pendingUndo = removed
+            Sounds.remove()
+        }
+    }
+
+    val gridState = rememberLazyGridState()
 
     Box(Modifier.fillMaxSize()) {
         DirtBackground()
@@ -151,23 +230,98 @@ fun InventoryScreen(store: InventoryStore) {
                     Column(Modifier.fillMaxSize()) {
                         Row(
                             Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            McText(tab ?: "Inventory", Modifier.weight(1f), maxLines = 1)
+                            McButton(
+                                container,
+                                { showContainers = true },
+                                Modifier.weight(1f),
+                                minHeight = 32.dp
+                            )
+                            McButton(
+                                "Sort: ${sort.label}",
+                                { sortOrdinal = (sortOrdinal + 1) % SortMode.entries.size },
+                                minHeight = 32.dp
+                            )
                             McButton("Music", { showMusic = true }, minHeight = 32.dp)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            McField(q, { query = it }, "Search items", Modifier.weight(1f))
+                            if (q.isNotEmpty()) {
+                                McButton("X", { query = "" }, Modifier.width(48.dp), minHeight = 32.dp)
+                            }
                         }
                         Spacer(Modifier.height(8.dp))
                         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                             val cols = 8
                             val slotSize = maxWidth / cols
-                            // 256 slots; grows only if there are ever more items than that
-                            val rows = maxOf(TOTAL_SLOTS, shown.size + cols) / cols
-                            LazyVerticalGrid(GridCells.Fixed(cols), Modifier.fillMaxSize()) {
+                            // full-size inventory for "All", a compact grid for one category
+                            val minRows = if (tab == null) TOTAL_SLOTS / cols else 6
+                            val rows = maxOf((shown.size + cols - 1) / cols, minRows)
+
+                            fun itemAtPosition(pos: Offset): Item? {
+                                val hit = gridState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
+                                    pos.x >= info.offset.x &&
+                                        pos.x <= info.offset.x + info.size.width &&
+                                        pos.y >= info.offset.y &&
+                                        pos.y <= info.offset.y + info.size.height
+                                } ?: return null
+                                return shown.getOrNull(hit.index)
+                            }
+
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(cols),
+                                state = gridState,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .pointerInput(canReorder, container, tab) {
+                                        if (!canReorder) return@pointerInput
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = { startOffset ->
+                                                val hitItem = itemAtPosition(startOffset)
+                                                if (hitItem != null) {
+                                                    draggingId = hitItem.id
+                                                    Sounds.click()
+                                                }
+                                            },
+                                            onDrag = { change, _ ->
+                                                val currentId = draggingId ?: return@detectDragGesturesAfterLongPress
+                                                change.consume()
+                                                val targetItem = itemAtPosition(change.position)
+                                                if (targetItem != null && targetItem.id != currentId) {
+                                                    store.moveItem(currentId, targetItem.id)
+                                                }
+                                            },
+                                            onDragEnd = { draggingId = null },
+                                            onDragCancel = { draggingId = null }
+                                        )
+                                    }
+                            ) {
                                 items(rows * cols) { index ->
                                     val item = shown.getOrNull(index)
+                                    val isDragging = item != null && item.id == draggingId
                                     McSlot(
-                                        Modifier.fillMaxWidth().aspectRatio(1f),
-                                        onClick = { editor = EditorTarget(item, tab) }
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .aspectRatio(1f)
+                                            .alpha(if (isDragging) 0.5f else 1f)
+                                            .semantics {
+                                                contentDescription = when {
+                                                    item == null -> "Empty slot"
+                                                    item.count > 1 -> "${item.name}, ${item.count}"
+                                                    else -> item.name
+                                                }
+                                            },
+                                        onClick = {
+                                            if (item == null) editor = EditorTarget(null, tab, container)
+                                            else detailId = item.id
+                                        }
                                     ) {
                                         if (item != null) ItemIcon(item, store, slotSize)
                                     }
@@ -175,11 +329,41 @@ fun InventoryScreen(store: InventoryStore) {
                             }
                         }
                         Spacer(Modifier.height(8.dp))
-                        McText(
-                            if (store.items.isEmpty()) "Tap a slot to add an item"
-                            else "${store.items.size} item types",
-                            size = 16.dp
-                        )
+                        val undoItem = pendingUndo
+                        if (undoItem != null) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                McText("Deleted ${undoItem.name}", Modifier.weight(1f), maxLines = 1)
+                                McButton(
+                                    "Undo",
+                                    {
+                                        store.restore(undoItem)
+                                        Sounds.pickup()
+                                        pendingUndo = null
+                                    },
+                                    minHeight = 32.dp
+                                )
+                            }
+                        } else {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                McText(
+                                    when {
+                                        containerItems.isEmpty() -> "Tap a slot to add an item"
+                                        q.isEmpty() -> "${containerItems.size} types · $totalItems items"
+                                        else -> "${shown.size} of ${containerItems.size} types"
+                                    },
+                                    Modifier.weight(1f),
+                                    maxLines = 1
+                                )
+                                McButton("Backup", { showBackup = true }, minHeight = 32.dp)
+                            }
+                        }
                     }
                 }
                 Row(
@@ -187,20 +371,51 @@ fun InventoryScreen(store: InventoryStore) {
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.Top
                 ) {
-                    McTab("All", tab == null) { selectedTab = null }
-                    categories.forEach { c -> McTab(c, tab == c) { selectedTab = c } }
+                    McTab("All (${containerItems.size})", tab == null) { selectedTab = null }
+                    categories.forEach { c ->
+                        McTab("$c (${counts[c] ?: 0})", tab == c) { selectedTab = c }
+                    }
                 }
             }
         }
     }
 
     if (showMusic) MusicDialog(onClose = { showMusic = false })
+    if (showBackup) BackupDialog(store, onClose = { showBackup = false })
+    if (showContainers) {
+        ContainerDialog(
+            store = store,
+            current = container,
+            onSelect = {
+                selectedContainer = it
+                selectedTab = null
+            },
+            onClose = { showContainers = false }
+        )
+    }
+
+    detailItem?.let { item ->
+        ItemDetailDialog(
+            store = store,
+            item = item,
+            onEdit = {
+                editor = EditorTarget(item, tab, container)
+                detailId = null
+            },
+            onDelete = {
+                deleteWithUndo(item)
+                detailId = null
+            },
+            onClose = { detailId = null }
+        )
+    }
 
     editor?.let { target ->
         EditorDialog(
             store = store,
             target = target,
             categories = categories,
+            onDelete = { deleteWithUndo(it) },
             onClose = { editor = null }
         )
     }
