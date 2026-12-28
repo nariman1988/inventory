@@ -134,16 +134,21 @@ fun McSlot(
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit = {}
 ) {
+    if (onClick == null) {
+        Box(
+            modifier.mcBevel(Mc.Slot, Mc.SlotDark, Color.White, edge = 2.dp),
+            content = content
+        )
+        return
+    }
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     Box(
         modifier
             .mcBevel(Mc.Slot, Mc.SlotDark, Color.White, edge = 2.dp)
-            .then(
-                if (onClick != null) Modifier.clickable(
-                    interactionSource = source, indication = null,
-                    onClick = { Sounds.click(); onClick() }
-                ) else Modifier
+            .clickable(
+                interactionSource = source, indication = null,
+                onClick = { Sounds.click(); onClick() }
             )
     ) {
         content()

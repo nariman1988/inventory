@@ -370,7 +370,8 @@ fun InventoryScreen(store: InventoryStore) {
                             ) {
                                 items(
                                     count = rows * cols,
-                                    key = { index -> shown.getOrNull(index)?.id ?: "empty_$index" }
+                                    key = { index -> shown.getOrNull(index)?.id ?: "empty_$index" },
+                                    contentType = { index -> if (index < shown.size) "item" else "empty" }
                                 ) { index ->
                                     val item = shown.getOrNull(index)
                                     val isDragging = item != null && item.id == draggingId
