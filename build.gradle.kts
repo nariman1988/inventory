@@ -1,5 +1,6 @@
 plugins {
-    id("com.android.application")
+    plugins {
+    id("com.android.application") version "8.7.2" apply false
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
