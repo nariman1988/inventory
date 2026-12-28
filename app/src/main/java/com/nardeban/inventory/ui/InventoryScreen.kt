@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -361,9 +362,7 @@ fun InventoryScreen(store: InventoryStore) {
                             val draggedItem = draggingId?.let { id -> shown.firstOrNull { it.id == id } }
                             if (draggedItem != null) {
                                 val floatSize = slotSize * 1.2f
-                                val halfPx = with(androidx.compose.ui.platform.LocalDensity.current) {
-                                    (floatSize / 2).toPx()
-                                }
+                                val halfPx = with(LocalDensity.current) { (floatSize / 2).toPx() }
                                 Box(
                                     Modifier
                                         .offset {
