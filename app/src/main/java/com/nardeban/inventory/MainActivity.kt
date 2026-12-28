@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
                     loaded = true
                 }
             }
-            Crossfade(targetState = loaded, animationSpec = tween(350), label = "loading") { done ->
+            Crossfade(targetState = loaded, animationSpec = tween(220), label = "loading") { done ->
                 if (done) InventoryScreen(store) else LoadingScreen(onSkip = { loaded = true })
             }
         }

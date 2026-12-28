@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -69,10 +70,15 @@ data class EditorTarget(
     val defaultContainer: String = DEFAULT_CONTAINER
 )
 
+private val bitmapCache = object : android.util.LruCache<String, ImageBitmap>(128) {}
+
 @Composable
 fun rememberItemBitmap(store: InventoryStore, file: String?): ImageBitmap? =
     remember(file) {
-        file?.let { store.loadIconBitmap(it)?.asImageBitmap() }
+        if (file == null) return@remember null
+        bitmapCache.get(file) ?: store.loadIconBitmap(file)?.asImageBitmap()?.also {
+            bitmapCache.put(file, it)
+        }
     }
 
 /** Picture (or first letter if there is none) plus the stack count in the bottom-right corner. */
@@ -110,19 +116,31 @@ fun ItemIcon(item: Item, store: InventoryStore, slotSize: Dp) {
     }
 }
 
-/** Dimmed dirt background like Minecraft's menu screens. */
+/** Dimmed dirt background like Minecraft's menu screens, cached to avoid per-frame allocations. */
 @Composable
 fun DirtBackground() {
-    Canvas(Modifier.fillMaxSize()) {
-        val cell = 32.dp.toPx()
-        val palette = listOf(Color(0xFF3B2A1C), Color(0xFF33241A), Color(0xFF45321F), Color(0xFF2B1F15))
-        val rnd = java.util.Random(7)
-        val cols = (size.width / cell).toInt() + 1
-        val rows = (size.height / cell).toInt() + 1
-        for (y in 0 until rows) for (x in 0 until cols) {
-            drawRect(palette[rnd.nextInt(palette.size)], Offset(x * cell, y * cell), Size(cell, cell))
-        }
-    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val cell = 32.dp.toPx()
+                val palette = listOf(Color(0xFF3B2A1C), Color(0xFF33241A), Color(0xFF45321F), Color(0xFF2B1F15))
+                val rnd = java.util.Random(7)
+                val cols = (size.width / cell).toInt() + 1
+                val rows = (size.height / cell).toInt() + 1
+                val rects = ArrayList<Pair<Color, Offset>>(cols * rows)
+                for (y in 0 until rows) for (x in 0 until cols) {
+                    rects.add(palette[rnd.nextInt(palette.size)] to Offset(x * cell, y * cell))
+                }
+                val cellSize = Size(cell, cell)
+                onDrawBehind {
+                    for (i in rects.indices) {
+                        val (color, offset) = rects[i]
+                        drawRect(color, offset, cellSize)
+                    }
+                }
+            }
+    )
 }
 
 @Composable
@@ -240,7 +258,7 @@ fun InventoryScreen(store: InventoryStore) {
                                 minHeight = 32.dp
                             )
                             McButton(
-                                "Sort: ${sort.label}",
+                                sort.label,
                                 { sortOrdinal = (sortOrdinal + 1) % SortMode.entries.size },
                                 minHeight = 32.dp
                             )
@@ -303,7 +321,10 @@ fun InventoryScreen(store: InventoryStore) {
                                         )
                                     }
                             ) {
-                                items(rows * cols) { index ->
+                                items(
+                                    count = rows * cols,
+                                    key = { index -> shown.getOrNull(index)?.id ?: "empty_$index" }
+                                ) { index ->
                                     val item = shown.getOrNull(index)
                                     val isDragging = item != null && item.id == draggingId
                                     McSlot(

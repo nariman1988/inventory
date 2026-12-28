@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nardeban.inventory.R
@@ -95,6 +96,7 @@ fun McText(
         text = text,
         modifier = modifier,
         maxLines = maxLines,
+        overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
         style = TextStyle(
             fontFamily = McFont,
             fontSize = fontSize,
@@ -155,7 +157,8 @@ fun McButton(
     highlighted: Boolean = false,
     face: Color = Mc.Button,
     size: Dp = 16.dp,
-    minHeight: Dp = 40.dp
+    minHeight: Dp = 40.dp,
+    maxLines: Int = 1
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -169,13 +172,14 @@ fun McButton(
             .heightIn(min = minHeight)
             .mcBevel(bg, if (enabled) Mc.ButtonLight else Color(0xFF5A5A5A), Mc.ButtonDark, edge = 2.dp, outline = 2.dp)
             .clickable(interactionSource = source, indication = null, enabled = enabled, onClick = { Sounds.click(); onClick() })
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         McText(
             text, size = size,
             color = if (enabled) Color.White else Color(0xFF9A9A9A),
-            shadow = enabled
+            shadow = enabled,
+            maxLines = maxLines
         )
     }
 }

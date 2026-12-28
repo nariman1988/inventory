@@ -11,11 +11,10 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.exp
-import kotlin.math.sign
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** Blocky sound effects generated in code, so no sound files are needed. */
+/** Minecraft-style UI sound effects generated in code, so no sound files are needed. */
 object Sounds {
     private const val RATE = 22050
     private var pool: SoundPool? = null
@@ -32,7 +31,7 @@ object Sounds {
         appContext = context.applicationContext
         enabled = context.getSharedPreferences("sound", Context.MODE_PRIVATE).getBoolean("effects", true)
         val p = SoundPool.Builder()
-            .setMaxStreams(4)
+            .setMaxStreams(6)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_GAME)
@@ -40,17 +39,26 @@ object Sounds {
                     .build()
             )
             .build()
-        // short woody click
-        clickId = p.load(wav(context, "click", 0.06) { t ->
-            (sign(sin(2 * PI * 900 * t)) * 0.3 + (Random.nextDouble() - 0.5) * 0.6) * exp(-t * 90)
+        // Crisp Minecraft-style button click: short woody/stone resonant tick
+        clickId = p.load(wav(context, "mc_click", 0.045) { t ->
+            val env = exp(-t * 140.0) * (1.0 - exp(-t * 2500.0))
+            val body = sin(2 * PI * 680.0 * t) * 0.55 + sin(2 * PI * 1420.0 * t) * 0.30
+            val snap = (Random.nextDouble() - 0.5) * 0.35 * exp(-t * 420.0)
+            (body + snap) * env
         }, 1)
-        // rising "pop" for saving an item
-        pickupId = p.load(wav(context, "pickup", 0.12) { t ->
-            sin(2 * PI * (450 + 2500 * t) * t) * 0.6 * exp(-t * 20)
+        // Classic hollow rising "pop" for picking up / saving an item
+        pickupId = p.load(wav(context, "mc_pickup", 0.10) { t ->
+            val freq = 380.0 + 4800.0 * t
+            val env = exp(-t * 28.0) * (1.0 - exp(-t * 900.0))
+            sin(2 * PI * freq * t) * 0.65 * env
         }, 1)
-        // low thud for deleting
-        removeId = p.load(wav(context, "remove", 0.18) { t ->
-            (sin(2 * PI * (180 - 350 * t) * t) * 0.7 + (Random.nextDouble() - 0.5) * 0.3) * exp(-t * 18)
+        // Soft woody thud for removing / deleting an item
+        removeId = p.load(wav(context, "mc_remove", 0.12) { t ->
+            val freq = (240.0 - 950.0 * t).coerceAtLeast(80.0)
+            val env = exp(-t * 26.0) * (1.0 - exp(-t * 1200.0))
+            val body = sin(2 * PI * freq * t) * 0.65
+            val knock = (Random.nextDouble() - 0.5) * 0.2 * exp(-t * 220.0)
+            (body + knock) * env
         }, 1)
         pool = p
     }
@@ -61,12 +69,13 @@ object Sounds {
             ?.edit()?.putBoolean("effects", enabled)?.apply()
     }
 
-    fun click() = play(clickId)
-    fun pickup() = play(pickupId)
-    fun remove() = play(removeId)
+    // Subtle pitch variation gives repeated taps the natural Minecraft feel
+    fun click() = play(clickId, rate = 0.96f + Random.nextFloat() * 0.08f, volume = 0.75f)
+    fun pickup() = play(pickupId, rate = 0.95f + Random.nextFloat() * 0.1f, volume = 0.8f)
+    fun remove() = play(removeId, rate = 0.94f + Random.nextFloat() * 0.08f, volume = 0.8f)
 
-    private fun play(id: Int) {
-        if (enabled) pool?.play(id, 0.8f, 0.8f, 1, 0, 1f)
+    private fun play(id: Int, rate: Float = 1f, volume: Float = 0.8f) {
+        if (enabled) pool?.play(id, volume, volume, 1, 0, rate)
     }
 
     private fun wav(context: Context, name: String, seconds: Double, wave: (Double) -> Double): String {
