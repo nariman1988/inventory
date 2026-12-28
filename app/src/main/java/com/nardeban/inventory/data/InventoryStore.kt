@@ -17,6 +17,7 @@ import java.util.zip.ZipOutputStream
 
 const val MAX_STACK = 64
 private const val ICON_SIZE = 128
+private const val PREVIEW_MAX_SIZE = 1024
 
 class InventoryStore(context: Context) {
     private val appContext = context.applicationContext
@@ -24,34 +25,71 @@ class InventoryStore(context: Context) {
     private val imageDir = File(appContext.filesDir, "images").apply { mkdirs() }
 
     val items = mutableStateListOf<Item>()
+    val containers = mutableStateListOf<String>()
 
     init {
         load()
+        cleanOrphanImages()
+    }
+
+    private fun ensureDefaultContainer() {
+        if (containers.none { it.equals(DEFAULT_CONTAINER, ignoreCase = true) }) {
+            containers.add(0, DEFAULT_CONTAINER)
+        }
+    }
+
+    private fun parseItems(arr: JSONArray): List<Item> {
+        val result = mutableListOf<Item>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            result.add(
+                Item(
+                    id = o.getString("id"),
+                    name = o.getString("name"),
+                    category = o.optString("category", "Other"),
+                    count = o.optInt("count", 1).coerceIn(1, MAX_STACK),
+                    imageFile = if (o.isNull("image")) null else o.optString("image").ifBlank { null },
+                    description = o.optString("description", ""),
+                    container = o.optString("container", DEFAULT_CONTAINER).ifBlank { DEFAULT_CONTAINER }
+                )
+            )
+        }
+        return result
     }
 
     private fun load() {
+        containers.clear()
+        val rawContainers = prefs.getString("containers", null)
+        if (rawContainers != null) {
+            try {
+                val arr = JSONArray(rawContainers)
+                for (i in 0 until arr.length()) {
+                    val name = arr.optString(i).trim()
+                    if (name.isNotEmpty() && containers.none { it.equals(name, ignoreCase = true) }) {
+                        containers.add(name)
+                    }
+                }
+            } catch (_: Exception) {
+                // ignore corrupted container list
+            }
+        }
+        ensureDefaultContainer()
+
         val raw = prefs.getString("items", null) ?: return
         try {
-            val arr = JSONArray(raw)
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                items.add(
-                    Item(
-                        id = o.getString("id"),
-                        name = o.getString("name"),
-                        category = o.optString("category", "Other"),
-                        count = o.optInt("count", 1).coerceIn(1, MAX_STACK),
-                        imageFile = if (o.isNull("image")) null else o.optString("image").ifBlank { null },
-                        description = o.optString("description", "")
-                    )
-                )
+            val loaded = parseItems(JSONArray(raw))
+            items.addAll(loaded)
+            loaded.forEach { item ->
+                if (containers.none { it.equals(item.container, ignoreCase = true) }) {
+                    containers.add(item.container)
+                }
             }
         } catch (_: Exception) {
             // corrupted data: start empty rather than crash
         }
     }
 
-    private fun serialize(): String {
+    private fun serializeItems(): JSONArray {
         val arr = JSONArray()
         items.forEach {
             arr.put(
@@ -62,16 +100,50 @@ class InventoryStore(context: Context) {
                     .put("category", it.category)
                     .put("count", it.count)
                     .put("image", it.imageFile ?: JSONObject.NULL)
+                    .put("container", it.container)
             )
         }
-        return arr.toString()
+        return arr
+    }
+
+    private fun serializeContainers(): JSONArray {
+        val arr = JSONArray()
+        containers.forEach { arr.put(it) }
+        return arr
     }
 
     private fun save() {
-        prefs.edit().putString("items", serialize()).apply()
+        prefs.edit()
+            .putString("items", serializeItems().toString())
+            .putString("containers", serializeContainers().toString())
+            .apply()
+    }
+
+    fun addContainer(name: String): String? {
+        val trimmed = name.trim().take(24)
+        if (trimmed.isEmpty()) return null
+        val existing = containers.firstOrNull { it.equals(trimmed, ignoreCase = true) }
+        if (existing != null) return existing
+        containers.add(trimmed)
+        save()
+        return trimmed
+    }
+
+    fun deleteContainer(name: String) {
+        if (name.equals(DEFAULT_CONTAINER, ignoreCase = true)) return
+        containers.removeAll { it.equals(name, ignoreCase = true) }
+        for (i in items.indices) {
+            if (items[i].container.equals(name, ignoreCase = true)) {
+                items[i] = items[i].copy(container = DEFAULT_CONTAINER)
+            }
+        }
+        save()
     }
 
     fun upsert(item: Item) {
+        if (containers.none { it.equals(item.container, ignoreCase = true) }) {
+            containers.add(item.container)
+        }
         val idx = items.indexOfFirst { it.id == item.id }
         if (idx >= 0) {
             val old = items[idx].imageFile
@@ -89,14 +161,55 @@ class InventoryStore(context: Context) {
         save()
     }
 
+    /** Removes an item from the list without deleting its image so it can be restored via [restore]. */
+    fun removeTemporarily(id: String): Item? {
+        val idx = items.indexOfFirst { it.id == id }
+        if (idx < 0) return null
+        val removed = items.removeAt(idx)
+        save()
+        return removed
+    }
+
+    /** Restores a previously removed item. */
+    fun restore(item: Item) {
+        if (containers.none { it.equals(item.container, ignoreCase = true) }) {
+            containers.add(item.container)
+        }
+        if (items.none { it.id == item.id }) {
+            items.add(item)
+            save()
+        }
+    }
+
+    /** Moves item [fromId] to the position of item [toId] in the backing list. */
+    fun moveItem(fromId: String, toId: String) {
+        if (fromId == toId) return
+        val fromIdx = items.indexOfFirst { it.id == fromId }
+        val toIdx = items.indexOfFirst { it.id == toId }
+        if (fromIdx < 0 || toIdx < 0) return
+        val moved = items.removeAt(fromIdx)
+        items.add(toIdx, moved)
+        save()
+    }
+
     fun imageFile(name: String) = File(imageDir, name)
 
     fun deleteImage(name: String) {
         File(imageDir, name).delete()
     }
 
-    /** Copies a picked picture into app storage as a centered square icon. Returns its file name. */
-    fun importImage(uri: Uri): String? {
+    /** Removes image files on disk that are no longer referenced by any item. */
+    fun cleanOrphanImages(keep: Set<String> = emptySet()) {
+        val used = items.mapNotNull { it.imageFile }.toSet() + keep
+        imageDir.listFiles().orEmpty().forEach { file ->
+            if (file.isFile && file.name !in used) {
+                file.delete()
+            }
+        }
+    }
+
+    /** Decodes a picked picture (EXIF-rotated, capped in size) for the crop/zoom preview. */
+    fun decodePreview(uri: Uri): Bitmap? {
         return try {
             val resolver = appContext.contentResolver
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -104,7 +217,7 @@ class InventoryStore(context: Context) {
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
             var sample = 1
-            while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= ICON_SIZE) sample *= 2
+            while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= PREVIEW_MAX_SIZE) sample *= 2
             val opts = BitmapFactory.Options().apply { inSampleSize = sample }
             val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
                 ?: return null
@@ -124,25 +237,54 @@ class InventoryStore(context: Context) {
                 0f
             }
 
-            val side = minOf(decoded.width, decoded.height)
-            val matrix = Matrix().apply {
-                postRotate(rotation)
-                val s = ICON_SIZE.toFloat() / side
-                postScale(s, s)
-            }
-            val icon = Bitmap.createBitmap(
-                decoded, (decoded.width - side) / 2, (decoded.height - side) / 2, side, side, matrix, true
-            )
-            val name = "img_${UUID.randomUUID()}.png"
-            File(imageDir, name).outputStream().use { icon.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            name
+            if (rotation == 0f) return decoded
+            val matrix = Matrix().apply { postRotate(rotation) }
+            val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+            if (rotated !== decoded) decoded.recycle()
+            rotated
         } catch (_: Exception) {
             null
         }
     }
 
     /**
-     * Writes the whole inventory (items JSON + picture files) as a zip into [uri],
+     * Saves a square crop of [source] as a 128x128 PNG icon.
+     * [centerX]/[centerY] are normalized (0..1) inside [source]; [zoom] >= 1f zooms into the short side.
+     */
+    fun saveCroppedIcon(source: Bitmap, centerX: Float, centerY: Float, zoom: Float): String? {
+        return try {
+            val baseSide = minOf(source.width, source.height).toFloat()
+            val cropSide = (baseSide / zoom.coerceAtLeast(1f)).toInt().coerceIn(1, minOf(source.width, source.height))
+            val half = cropSide / 2f
+            val cx = (centerX * source.width).coerceIn(half, source.width - half)
+            val cy = (centerY * source.height).coerceIn(half, source.height - half)
+            val left = (cx - half).toInt().coerceIn(0, source.width - cropSide)
+            val top = (cy - half).toInt().coerceIn(0, source.height - cropSide)
+
+            val scale = ICON_SIZE.toFloat() / cropSide
+            val matrix = Matrix().apply { postScale(scale, scale) }
+            val icon = Bitmap.createBitmap(source, left, top, cropSide, cropSide, matrix, true)
+            val name = "img_${UUID.randomUUID()}.png"
+            File(imageDir, name).outputStream().use { icon.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            if (icon !== source) icon.recycle()
+            name
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Copies a picked picture into app storage as a centered square icon. Returns its file name. */
+    fun importImage(uri: Uri): String? {
+        val preview = decodePreview(uri) ?: return null
+        return try {
+            saveCroppedIcon(preview, 0.5f, 0.5f, 1f)
+        } finally {
+            preview.recycle()
+        }
+    }
+
+    /**
+     * Writes the whole inventory (items + containers JSON + picture files) as a zip into [uri],
      * which the caller gets from the system file picker. Returns false on failure.
      */
     fun exportTo(uri: Uri): Boolean {
@@ -150,8 +292,11 @@ class InventoryStore(context: Context) {
             val stream = appContext.contentResolver.openOutputStream(uri) ?: return false
             stream.use { out ->
                 ZipOutputStream(out.buffered()).use { zip ->
+                    val root = JSONObject()
+                        .put("containers", serializeContainers())
+                        .put("items", serializeItems())
                     zip.putNextEntry(ZipEntry("inventory.json"))
-                    zip.write(serialize().toByteArray())
+                    zip.write(root.toString().toByteArray())
                     zip.closeEntry()
                     items.mapNotNull { it.imageFile }.distinct().forEach { name ->
                         val file = File(imageDir, name)
@@ -198,26 +343,39 @@ class InventoryStore(context: Context) {
                     }
                 }
             }
-            val data = json ?: return false
-            val arr = JSONArray(data)
-            val restored = mutableListOf<Item>()
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                val oldImage = if (o.isNull("image")) null else o.optString("image").ifBlank { null }
-                restored.add(
-                    Item(
-                        id = o.getString("id"),
-                        name = o.getString("name"),
-                        category = o.optString("category", "Other"),
-                        count = o.optInt("count", 1).coerceIn(1, MAX_STACK),
-                        imageFile = oldImage?.let { imageMap[it] },
-                        description = o.optString("description", "")
-                    )
-                )
+            val data = json?.trim() ?: return false
+            val restoredContainers = mutableListOf<String>()
+            val arr: JSONArray
+            if (data.startsWith("{")) {
+                val root = JSONObject(data)
+                val cArr = root.optJSONArray("containers")
+                if (cArr != null) {
+                    for (i in 0 until cArr.length()) {
+                        val name = cArr.optString(i).trim()
+                        if (name.isNotEmpty() && restoredContainers.none { it.equals(name, ignoreCase = true) }) {
+                            restoredContainers.add(name)
+                        }
+                    }
+                }
+                arr = root.getJSONArray("items")
+            } else {
+                arr = JSONArray(data)
             }
+            val restored = parseItems(arr).map { item ->
+                item.copy(imageFile = item.imageFile?.let { imageMap[it] })
+            }
+            restored.forEach { item ->
+                if (restoredContainers.none { it.equals(item.container, ignoreCase = true) }) {
+                    restoredContainers.add(item.container)
+                }
+            }
+            containers.clear()
+            containers.addAll(restoredContainers)
+            ensureDefaultContainer()
             items.clear()
             items.addAll(restored)
             save()
+            cleanOrphanImages()
             true
         } catch (_: Exception) {
             false

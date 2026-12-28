@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
+import kotlin.random.Random
 
 /** A track is either bundled in assets/music or imported from the phone. */
 data class Track(val title: String, val asset: String?, val file: File?) {
@@ -16,10 +17,36 @@ data class Track(val title: String, val asset: String?, val file: File?) {
 
 object MusicPlayer {
     private val EXTENSIONS = setOf("mp3", "ogg", "m4a", "wav")
+    private const val PREFS_NAME = "music"
+    private const val KEY_SHUFFLE = "shuffle"
+
     private var player: MediaPlayer? = null
+    private var prefsLoaded = false
 
     var current by mutableStateOf<String?>(null)
         private set
+
+    var shuffle by mutableStateOf(false)
+        private set
+
+    private fun ensurePrefs(context: Context) {
+        if (!prefsLoaded) {
+            shuffle = context.applicationContext
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_SHUFFLE, false)
+            prefsLoaded = true
+        }
+    }
+
+    fun toggleShuffle(context: Context) {
+        ensurePrefs(context)
+        shuffle = !shuffle
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_SHUFFLE, shuffle)
+            .apply()
+    }
 
     private fun folder(context: Context) = File(context.filesDir, "music").apply { mkdirs() }
 
@@ -36,17 +63,20 @@ object MusicPlayer {
     }
 
     fun play(context: Context, track: Track) {
+        val appContext = context.applicationContext
+        ensurePrefs(appContext)
         stop()
         val p = MediaPlayer()
         try {
             if (track.asset != null) {
-                context.assets.openFd(track.asset).use {
+                appContext.assets.openFd(track.asset).use {
                     p.setDataSource(it.fileDescriptor, it.startOffset, it.length)
                 }
             } else {
                 p.setDataSource(track.file!!.path)
             }
-            p.isLooping = true
+            p.isLooping = false
+            p.setOnCompletionListener { playNext(appContext, track.key) }
             p.prepare()
             p.start()
             player = p
@@ -54,6 +84,22 @@ object MusicPlayer {
         } catch (_: Exception) {
             p.release()
         }
+    }
+
+    private fun playNext(context: Context, finishedKey: String) {
+        val list = tracks(context)
+        if (list.isEmpty()) {
+            stop()
+            return
+        }
+        val next = if (shuffle && list.size > 1) {
+            val candidates = list.filter { it.key != finishedKey }
+            candidates[Random.nextInt(candidates.size)]
+        } else {
+            val idx = list.indexOfFirst { it.key == finishedKey }
+            if (idx < 0) list.first() else list[(idx + 1) % list.size]
+        }
+        play(context, next)
     }
 
     fun stop() {

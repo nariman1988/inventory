@@ -1,5 +1,6 @@
 package com.nardeban.inventory.ui
 
+import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -51,6 +52,7 @@ fun EditorDialog(
     store: InventoryStore,
     target: EditorTarget,
     categories: List<String>,
+    onDelete: (Item) -> Unit,
     onClose: () -> Unit
 ) {
     val original = target.item
@@ -60,6 +62,7 @@ fun EditorDialog(
     var imageFile by remember { mutableStateOf(original?.imageFile) }
     var description by remember { mutableStateOf(original?.description ?: "") }
     var confirmDelete by remember { mutableStateOf(false) }
+    var pendingCrop by remember { mutableStateOf<Bitmap?>(null) }
     // pictures imported during this edit, so they can be cleaned up if the edit is cancelled
     val imported = remember { mutableStateListOf<String>() }
     val scope = rememberCoroutineScope()
@@ -74,17 +77,18 @@ fun EditorDialog(
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             scope.launch {
-                val file = withContext(Dispatchers.IO) { store.importImage(uri) }
-                if (file != null) {
-                    imageFile?.let { dropImported(it) }
-                    imported.add(file)
-                    imageFile = file
+                val preview = withContext(Dispatchers.IO) { store.decodePreview(uri) }
+                if (preview != null) {
+                    pendingCrop?.recycle()
+                    pendingCrop = preview
                 }
             }
         }
     }
 
     fun cancel() {
+        pendingCrop?.recycle()
+        pendingCrop = null
         imported.toList().forEach { store.deleteImage(it) }
         onClose()
     }
@@ -95,6 +99,30 @@ fun EditorDialog(
     }
 
     val categoryChoices = (DEFAULT_CATEGORIES + categories).distinctBy { it.lowercase() }
+
+    pendingCrop?.let { preview ->
+        ImageCropDialog(
+            bitmap = preview,
+            onConfirm = { cx, cy, zoom ->
+                scope.launch {
+                    val file = withContext(Dispatchers.IO) {
+                        store.saveCroppedIcon(preview, cx, cy, zoom)
+                    }
+                    preview.recycle()
+                    pendingCrop = null
+                    if (file != null) {
+                        imageFile?.let { dropImported(it) }
+                        imported.add(file)
+                        imageFile = file
+                    }
+                }
+            },
+            onCancel = {
+                preview.recycle()
+                pendingCrop = null
+            }
+        )
+    }
 
     Dialog(
         onDismissRequest = { cancel() },
@@ -166,9 +194,10 @@ fun EditorDialog(
                 McText("Amount (1-$MAX_STACK)")
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    McButton("-", { setCount(count - 1) }, Modifier.width(48.dp), enabled = count > 1)
+                    McButton("MIN", { setCount(1) }, Modifier.weight(1f), enabled = count > 1)
+                    McButton("-", { setCount(count - 1) }, Modifier.width(44.dp), enabled = count > 1)
                     McField(
                         countText,
                         { v ->
@@ -176,12 +205,12 @@ fun EditorDialog(
                             countText = if (digits.isEmpty()) "" else digits.toInt().coerceAtMost(MAX_STACK).toString()
                         },
                         "1",
-                        Modifier.width(72.dp),
+                        Modifier.width(64.dp),
                         keyboardType = KeyboardType.Number,
                         textAlign = TextAlign.Center
                     )
-                    McButton("+", { setCount(count + 1) }, Modifier.width(48.dp), enabled = count < MAX_STACK)
-                    McButton("MAX", { setCount(MAX_STACK) }, Modifier.weight(1f))
+                    McButton("+", { setCount(count + 1) }, Modifier.width(44.dp), enabled = count < MAX_STACK)
+                    McButton("MAX", { setCount(MAX_STACK) }, Modifier.weight(1f), enabled = count < MAX_STACK)
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -194,7 +223,8 @@ fun EditorDialog(
                                 category = category.trim().ifBlank { "Other" },
                                 count = count,
                                 imageFile = imageFile,
-                                description = description.trim()
+                                description = description.trim(),
+                                container = original?.container ?: target.defaultContainer
                             )
                             imported.filter { it != imageFile }.forEach { store.deleteImage(it) }
                             store.upsert(item)
@@ -213,8 +243,7 @@ fun EditorDialog(
                         {
                             if (confirmDelete) {
                                 imported.toList().forEach { store.deleteImage(it) }
-                                store.delete(original.id)
-                                Sounds.remove()
+                                onDelete(original)
                                 onClose()
                             } else {
                                 confirmDelete = true
