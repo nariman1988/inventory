@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -48,7 +50,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import com.nardeban.inventory.audio.Sounds
 import com.nardeban.inventory.data.DEFAULT_CONTAINER
 import com.nardeban.inventory.data.InventoryStore
@@ -182,6 +186,7 @@ fun InventoryScreen(store: InventoryStore) {
     var sortOrdinal by rememberSaveable { mutableStateOf(0) }
     var pendingUndo by remember { mutableStateOf<Item?>(null) }
     var draggingId by remember { mutableStateOf<String?>(null) }
+    var dragPos by remember { mutableStateOf(Offset.Zero) }
 
     val sort = SortMode.entries.getOrElse(sortOrdinal) { SortMode.DEFAULT }
 
@@ -305,18 +310,23 @@ fun InventoryScreen(store: InventoryStore) {
                                                 val hitItem = itemAtPosition(startOffset)
                                                 if (hitItem != null) {
                                                     draggingId = hitItem.id
+                                                    dragPos = startOffset
                                                     Sounds.click()
                                                 }
                                             },
                                             onDrag = { change, _ ->
                                                 val currentId = draggingId ?: return@detectDragGesturesAfterLongPress
                                                 change.consume()
+                                                dragPos = change.position
                                                 val targetItem = itemAtPosition(change.position)
                                                 if (targetItem != null && targetItem.id != currentId) {
                                                     store.moveItem(currentId, targetItem.id)
                                                 }
                                             },
-                                            onDragEnd = { draggingId = null },
+                                            onDragEnd = {
+                                                draggingId = null
+                                                Sounds.pickup()
+                                            },
                                             onDragCancel = { draggingId = null }
                                         )
                                     }
@@ -331,7 +341,7 @@ fun InventoryScreen(store: InventoryStore) {
                                         Modifier
                                             .fillMaxWidth()
                                             .aspectRatio(1f)
-                                            .alpha(if (isDragging) 0.5f else 1f)
+                                            .alpha(if (isDragging) 0.25f else 1f)
                                             .semantics {
                                                 contentDescription = when {
                                                     item == null -> "Empty slot"
@@ -346,6 +356,25 @@ fun InventoryScreen(store: InventoryStore) {
                                     ) {
                                         if (item != null) ItemIcon(item, store, slotSize)
                                     }
+                                }
+                            }
+                            val draggedItem = draggingId?.let { id -> shown.firstOrNull { it.id == id } }
+                            if (draggedItem != null) {
+                                val floatSize = slotSize * 1.2f
+                                val halfPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+                                    (floatSize / 2).toPx()
+                                }
+                                Box(
+                                    Modifier
+                                        .offset {
+                                            IntOffset(
+                                                (dragPos.x - halfPx).roundToInt(),
+                                                (dragPos.y - halfPx).roundToInt()
+                                            )
+                                        }
+                                        .size(floatSize)
+                                ) {
+                                    ItemIcon(draggedItem, store, floatSize)
                                 }
                             }
                         }

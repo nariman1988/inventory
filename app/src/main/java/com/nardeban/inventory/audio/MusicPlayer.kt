@@ -22,6 +22,32 @@ object MusicPlayer {
 
     private var player: MediaPlayer? = null
     private var prefsLoaded = false
+    private var audioManager: AudioManager? = null
+    private var focusRequest: AudioFocusRequest? = null
+
+    private fun requestFocus(context: Context): Boolean {
+        val am = audioManager ?: (context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
+            .also { audioManager = it }
+        val req = focusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            .setOnAudioFocusChangeListener { change ->
+                if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                    player?.let { if (it.isPlaying) it.pause() }
+                }
+            }
+            .build()
+            .also { focusRequest = it }
+        return am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    }
+
+    private fun abandonFocus() {
+        focusRequest?.let { audioManager?.abandonAudioFocusRequest(it) }
+    }
 
     var current by mutableStateOf<String?>(null)
         private set
