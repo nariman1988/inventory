@@ -26,3 +26,4 @@ jobs:
         with:
           name: inventory-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+$ ./gradlew build -Dorg.gradle.caching.debug=false
