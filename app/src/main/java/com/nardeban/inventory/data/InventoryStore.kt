@@ -10,6 +10,10 @@ import androidx.exifinterface.media.ExifInterface
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 const val MAX_STACK = 64
 private const val ICON_SIZE = 128
@@ -47,7 +51,7 @@ class InventoryStore(context: Context) {
         }
     }
 
-    private fun save() {
+    private fun serialize(): String {
         val arr = JSONArray()
         items.forEach {
             arr.put(
@@ -60,7 +64,11 @@ class InventoryStore(context: Context) {
                     .put("image", it.imageFile ?: JSONObject.NULL)
             )
         }
-        prefs.edit().putString("items", arr.toString()).apply()
+        return arr.toString()
+    }
+
+    private fun save() {
+        prefs.edit().putString("items", serialize()).apply()
     }
 
     fun upsert(item: Item) {
@@ -125,11 +133,94 @@ class InventoryStore(context: Context) {
             val icon = Bitmap.createBitmap(
                 decoded, (decoded.width - side) / 2, (decoded.height - side) / 2, side, side, matrix, true
             )
-            val name = "img_${System.currentTimeMillis()}.png"
+            val name = "img_${UUID.randomUUID()}.png"
             File(imageDir, name).outputStream().use { icon.compress(Bitmap.CompressFormat.PNG, 100, it) }
             name
         } catch (_: Exception) {
             null
+        }
+    }
+
+    /**
+     * Writes the whole inventory (items JSON + picture files) as a zip into [uri],
+     * which the caller gets from the system file picker. Returns false on failure.
+     */
+    fun exportTo(uri: Uri): Boolean {
+        return try {
+            val stream = appContext.contentResolver.openOutputStream(uri) ?: return false
+            stream.use { out ->
+                ZipOutputStream(out.buffered()).use { zip ->
+                    zip.putNextEntry(ZipEntry("inventory.json"))
+                    zip.write(serialize().toByteArray())
+                    zip.closeEntry()
+                    items.mapNotNull { it.imageFile }.distinct().forEach { name ->
+                        val file = File(imageDir, name)
+                        if (file.exists()) {
+                            zip.putNextEntry(ZipEntry("images/$name"))
+                            file.inputStream().use { it.copyTo(zip) }
+                            zip.closeEntry()
+                        }
+                    }
+                }
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Replaces the current inventory with the contents of a backup zip created by
+     * [exportTo]. Returns false (and leaves the current data alone) if the file is invalid.
+     */
+    fun importFrom(uri: Uri): Boolean {
+        return try {
+            var json: String? = null
+            val imageMap = mutableMapOf<String, String>()
+            val stream = appContext.contentResolver.openInputStream(uri) ?: return false
+            stream.use { input ->
+                ZipInputStream(input.buffered()).use { zip ->
+                    var entry = zip.nextEntry
+                    while (entry != null) {
+                        when {
+                            entry.name == "inventory.json" -> json = zip.readBytes().decodeToString()
+                            entry.name.startsWith("images/") -> {
+                                val old = entry.name.removePrefix("images/")
+                                if (old.isNotBlank() && old != ".." && !old.contains('/')) {
+                                    val newName = "img_${UUID.randomUUID()}.png"
+                                    File(imageDir, newName).outputStream().use { zip.copyTo(it) }
+                                    imageMap[old] = newName
+                                }
+                            }
+                        }
+                        zip.closeEntry()
+                        entry = zip.nextEntry
+                    }
+                }
+            }
+            val data = json ?: return false
+            val arr = JSONArray(data)
+            val restored = mutableListOf<Item>()
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val oldImage = if (o.isNull("image")) null else o.optString("image").ifBlank { null }
+                restored.add(
+                    Item(
+                        id = o.getString("id"),
+                        name = o.getString("name"),
+                        category = o.optString("category", "Other"),
+                        count = o.optInt("count", 1).coerceIn(1, MAX_STACK),
+                        imageFile = oldImage?.let { imageMap[it] },
+                        description = o.optString("description", "")
+                    )
+                )
+            }
+            items.clear()
+            items.addAll(restored)
+            save()
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 }

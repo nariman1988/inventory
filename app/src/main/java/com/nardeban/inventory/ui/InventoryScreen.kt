@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -27,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +40,8 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nardeban.inventory.audio.Sounds
@@ -45,6 +49,13 @@ import com.nardeban.inventory.data.InventoryStore
 import com.nardeban.inventory.data.Item
 
 private const val TOTAL_SLOTS = 256
+
+/** Grid ordering, cycled with the Sort button. */
+private enum class SortMode(val label: String) {
+    DEFAULT("Default"),
+    NAME("Name"),
+    COUNT("Count")
+}
 
 data class EditorTarget(val item: Item?, val defaultCategory: String?)
 
@@ -132,13 +143,34 @@ fun McTab(label: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 fun InventoryScreen(store: InventoryStore) {
-    var selectedTab by remember { mutableStateOf<String?>(null) }
+    var selectedTab by rememberSaveable { mutableStateOf<String?>(null) }
     var editor by remember { mutableStateOf<EditorTarget?>(null) }
+    var detailId by remember { mutableStateOf<String?>(null) }
     var showMusic by remember { mutableStateOf(false) }
+    var showBackup by remember { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var sortOrdinal by rememberSaveable { mutableStateOf(0) }
+
+    val sort = SortMode.entries.getOrElse(sortOrdinal) { SortMode.DEFAULT }
 
     val categories = store.items.map { it.category }.distinct().sortedBy { it.lowercase() }
+    val counts = store.items.groupingBy { it.category }.eachCount()
     val tab = selectedTab?.takeIf { it in categories }
-    val shown = if (tab == null) store.items.toList() else store.items.filter { it.category == tab }
+
+    val q = query.trim()
+    val shown = run {
+        val base = if (tab == null) store.items.toList() else store.items.filter { it.category == tab }
+        val matching = if (q.isEmpty()) base else base.filter {
+            it.name.contains(q, ignoreCase = true) || it.description.contains(q, ignoreCase = true)
+        }
+        when (sort) {
+            SortMode.DEFAULT -> matching
+            SortMode.NAME -> matching.sortedBy { it.name.lowercase() }
+            SortMode.COUNT -> matching.sortedByDescending { it.count }
+        }
+    }
+    val detailItem = detailId?.let { id -> store.items.firstOrNull { it.id == id } }
+    val totalItems = store.items.sumOf { it.count }
 
     Box(Modifier.fillMaxSize()) {
         DirtBackground()
@@ -154,20 +186,49 @@ fun InventoryScreen(store: InventoryStore) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             McText(tab ?: "Inventory", Modifier.weight(1f), maxLines = 1)
+                            McButton(
+                                "Sort: ${sort.label}",
+                                { sortOrdinal = (sortOrdinal + 1) % SortMode.entries.size },
+                                minHeight = 32.dp
+                            )
                             McButton("Music", { showMusic = true }, minHeight = 32.dp)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            McField(q, { query = it }, "Search items", Modifier.weight(1f))
+                            if (q.isNotEmpty()) {
+                                McButton("X", { query = "" }, Modifier.width(48.dp), minHeight = 32.dp)
+                            }
                         }
                         Spacer(Modifier.height(8.dp))
                         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                             val cols = 8
                             val slotSize = maxWidth / cols
-                            // 256 slots; grows only if there are ever more items than that
-                            val rows = maxOf(TOTAL_SLOTS, shown.size + cols) / cols
+                            // full-size inventory for "All", a compact grid for one category
+                            val minRows = if (tab == null) TOTAL_SLOTS / cols else 6
+                            val rows = maxOf((shown.size + cols - 1) / cols, minRows)
                             LazyVerticalGrid(GridCells.Fixed(cols), Modifier.fillMaxSize()) {
                                 items(rows * cols) { index ->
                                     val item = shown.getOrNull(index)
                                     McSlot(
-                                        Modifier.fillMaxWidth().aspectRatio(1f),
-                                        onClick = { editor = EditorTarget(item, tab) }
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .aspectRatio(1f)
+                                            .semantics {
+                                                contentDescription = when {
+                                                    item == null -> "Empty slot"
+                                                    item.count > 1 -> "${item.name}, ${item.count}"
+                                                    else -> item.name
+                                                }
+                                            },
+                                        onClick = {
+                                            if (item == null) editor = EditorTarget(null, tab)
+                                            else detailId = item.id
+                                        }
                                     ) {
                                         if (item != null) ItemIcon(item, store, slotSize)
                                     }
@@ -175,11 +236,21 @@ fun InventoryScreen(store: InventoryStore) {
                             }
                         }
                         Spacer(Modifier.height(8.dp))
-                        McText(
-                            if (store.items.isEmpty()) "Tap a slot to add an item"
-                            else "${store.items.size} item types",
-                            size = 16.dp
-                        )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            McText(
+                                when {
+                                    store.items.isEmpty() -> "Tap a slot to add an item"
+                                    q.isEmpty() -> "${store.items.size} item types · $totalItems items"
+                                    else -> "${shown.size} of ${store.items.size} item types"
+                                },
+                                Modifier.weight(1f),
+                                maxLines = 1
+                            )
+                            McButton("Backup", { showBackup = true }, minHeight = 32.dp)
+                        }
                     }
                 }
                 Row(
@@ -187,14 +258,34 @@ fun InventoryScreen(store: InventoryStore) {
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.Top
                 ) {
-                    McTab("All", tab == null) { selectedTab = null }
-                    categories.forEach { c -> McTab(c, tab == c) { selectedTab = c } }
+                    McTab("All (${store.items.size})", tab == null) { selectedTab = null }
+                    categories.forEach { c ->
+                        McTab("$c (${counts[c] ?: 0})", tab == c) { selectedTab = c }
+                    }
                 }
             }
         }
     }
 
     if (showMusic) MusicDialog(onClose = { showMusic = false })
+    if (showBackup) BackupDialog(store, onClose = { showBackup = false })
+
+    detailItem?.let { item ->
+        ItemDetailDialog(
+            store = store,
+            item = item,
+            onEdit = {
+                editor = EditorTarget(item, tab)
+                detailId = null
+            },
+            onDelete = {
+                store.delete(item.id)
+                Sounds.remove()
+                detailId = null
+            },
+            onClose = { detailId = null }
+        )
+    }
 
     editor?.let { target ->
         EditorDialog(

@@ -34,12 +34,12 @@ class MainActivity : ComponentActivity() {
             var loaded by rememberSaveable { mutableStateOf(false) }
             LaunchedEffect(Unit) {
                 if (!loaded) {
-                    delay(2000)
+                    delay(1200)
                     loaded = true
                 }
             }
             Crossfade(targetState = loaded, animationSpec = tween(350), label = "loading") { done ->
-                if (done) InventoryScreen(store) else LoadingScreen()
+                if (done) InventoryScreen(store) else LoadingScreen(onSkip = { loaded = true })
             }
         }
     }
