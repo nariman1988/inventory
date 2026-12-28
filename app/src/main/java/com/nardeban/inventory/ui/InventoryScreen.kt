@@ -75,7 +75,8 @@ private enum class SortMode(val label: String) {
 data class EditorTarget(
     val item: Item?,
     val defaultCategory: String?,
-    val defaultContainer: String = DEFAULT_CONTAINER
+    val defaultContainer: String = DEFAULT_CONTAINER,
+    val defaultSlot: Int = -1
 )
 
 private val bitmapCache = object : android.util.LruCache<String, ImageBitmap>(128) {}
@@ -214,7 +215,8 @@ fun InventoryScreen(store: InventoryStore) {
             SortMode.COUNT -> matching.sortedByDescending { it.count }
         }
     }
-    val canReorder = sort == SortMode.DEFAULT && q.isEmpty()
+    val canReorder = sort == SortMode.DEFAULT && q.isEmpty() && tab == null
+    val slotMap = if (canReorder) containerItems.associateBy { it.slot } else emptyMap()
     val detailItem = detailId?.let { id -> store.items.firstOrNull { it.id == id } }
     val totalItems = containerItems.sumOf { it.count }
 
@@ -290,9 +292,11 @@ fun InventoryScreen(store: InventoryStore) {
                             val slotSize = maxWidth / cols
                             // full-size inventory for "All", a compact grid for one category
                             val minRows = if (tab == null) TOTAL_SLOTS / cols else 6
-                            val rows = maxOf((shown.size + cols - 1) / cols, minRows)
+                            val maxSlot = if (canReorder) (containerItems.maxOfOrNull { it.slot } ?: -1) else (shown.size - 1)
+                            val rows = maxOf((maxSlot + 1 + cols - 1) / cols, minRows)
 
                             val currentShown by rememberUpdatedState(shown)
+                            val currentSlotMap by rememberUpdatedState(slotMap)
                             val currentCanReorder by rememberUpdatedState(canReorder)
                             val currentTab by rememberUpdatedState(tab)
                             val currentContainer by rememberUpdatedState(container)
@@ -307,8 +311,11 @@ fun InventoryScreen(store: InventoryStore) {
                                 return hit?.index
                             }
 
+                            fun itemAtIndex(idx: Int): Item? =
+                                if (currentCanReorder) currentSlotMap[idx] else currentShown.getOrNull(idx)
+
                             fun itemAtPosition(pos: Offset): Item? =
-                                indexAtPosition(pos)?.let { currentShown.getOrNull(it) }
+                                indexAtPosition(pos)?.let { itemAtIndex(it) }
 
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(cols),
@@ -319,10 +326,15 @@ fun InventoryScreen(store: InventoryStore) {
                                         detectTapGestures(
                                             onTap = { tapOffset ->
                                                 val idx = indexAtPosition(tapOffset) ?: return@detectTapGestures
-                                                val item = currentShown.getOrNull(idx)
+                                                val item = itemAtIndex(idx)
                                                 Sounds.click()
                                                 if (item == null) {
-                                                    editor = EditorTarget(null, currentTab, currentContainer)
+                                                    editor = EditorTarget(
+                                                        item = null,
+                                                        defaultCategory = currentTab,
+                                                        defaultContainer = currentContainer,
+                                                        defaultSlot = if (currentCanReorder) idx else -1
+                                                    )
                                                 } else {
                                                     detailId = item.id
                                                 }
@@ -350,15 +362,7 @@ fun InventoryScreen(store: InventoryStore) {
                                                 if (currentId != null) {
                                                     val dropIdx = indexAtPosition(dragPos)
                                                     if (dropIdx != null) {
-                                                        val targetItem = currentShown.getOrNull(dropIdx)
-                                                        if (targetItem != null && targetItem.id != currentId) {
-                                                            store.moveItem(currentId, targetItem.id)
-                                                        } else if (targetItem == null) {
-                                                            val lastItem = currentShown.lastOrNull()
-                                                            if (lastItem != null && lastItem.id != currentId) {
-                                                                store.moveItem(currentId, lastItem.id)
-                                                            }
-                                                        }
+                                                        store.moveToSlot(currentId, dropIdx)
                                                     }
                                                     Sounds.pickup()
                                                 }
@@ -370,10 +374,16 @@ fun InventoryScreen(store: InventoryStore) {
                             ) {
                                 items(
                                     count = rows * cols,
-                                    key = { index -> shown.getOrNull(index)?.id ?: "empty_$index" },
-                                    contentType = { index -> if (index < shown.size) "item" else "empty" }
+                                    key = { index ->
+                                        val item = if (canReorder) slotMap[index] else shown.getOrNull(index)
+                                        item?.id ?: "empty_$index"
+                                    },
+                                    contentType = { index ->
+                                        val item = if (canReorder) slotMap[index] else shown.getOrNull(index)
+                                        if (item != null) "item" else "empty"
+                                    }
                                 ) { index ->
-                                    val item = shown.getOrNull(index)
+                                    val item = if (canReorder) slotMap[index] else shown.getOrNull(index)
                                     val isDragging = item != null && item.id == draggingId
                                     McSlot(
                                         Modifier

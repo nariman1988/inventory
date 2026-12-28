@@ -241,7 +241,8 @@ fun EditorDialog(
                                 count = count,
                                 imageFile = imageFile,
                                 description = description.trim(),
-                                container = original?.container ?: target.defaultContainer
+                                container = original?.container ?: target.defaultContainer,
+                                slot = original?.slot ?: target.defaultSlot
                             )
                             imported.filter { it != imageFile }.forEach { store.deleteImage(it) }
                             store.upsert(item)
