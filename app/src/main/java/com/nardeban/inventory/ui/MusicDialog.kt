@@ -47,12 +47,33 @@ fun MusicDialog(onClose: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 McText("Music")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    McButton(
+                        "Loop all",
+                        { MusicPlayer.setLoopAll(context) },
+                        Modifier.weight(1f),
+                        highlighted = !MusicPlayer.shuffle && !MusicPlayer.loopOne
+                    )
+                    McButton(
+                        "Shuffle",
+                        { MusicPlayer.toggleShuffle(context) },
+                        Modifier.weight(1f),
+                        highlighted = MusicPlayer.shuffle
+                    )
+                }
                 McButton(
-                    if (MusicPlayer.shuffle) "Mode: Shuffle" else "Mode: Loop all",
-                    { MusicPlayer.toggleShuffle(context) },
+                    if (MusicPlayer.loopOne) "Loop one: ON" else "Loop one",
+                    { MusicPlayer.toggleLoopOne(context) },
                     Modifier.fillMaxWidth(),
-                    highlighted = MusicPlayer.shuffle
+                    highlighted = MusicPlayer.loopOne
                 )
+                if (MusicPlayer.loopOne) {
+                    val selectedTitle = tracks.firstOrNull { it.key == MusicPlayer.current }?.title
+                    McText(
+                        if (selectedTitle == null) "Select a song; only that song will repeat." else "Looping only: $selectedTitle",
+                        size = 14.dp
+                    )
+                }
                 if (tracks.isEmpty()) McText("No songs yet")
                 tracks.forEach { track ->
                     val playing = MusicPlayer.current == track.key

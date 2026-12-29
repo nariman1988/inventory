@@ -1,5 +1,6 @@
 package com.nardeban.inventory.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,6 +9,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
@@ -22,6 +24,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
@@ -31,6 +35,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -173,7 +178,8 @@ fun McButton(
     face: Color = Mc.Button,
     size: Dp = 16.dp,
     minHeight: Dp = 40.dp,
-    maxLines: Int = 1
+    maxLines: Int = 1,
+    icon: ImageBitmap? = null
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -190,12 +196,22 @@ fun McButton(
             .padding(horizontal = 10.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
-        McText(
-            text, size = size,
-            color = if (enabled) Color.White else Color(0xFF9A9A9A),
-            shadow = enabled,
-            maxLines = maxLines
-        )
+        if (icon != null) {
+            Image(
+                bitmap = icon,
+                contentDescription = text,
+                modifier = Modifier.size(32.dp),
+                contentScale = ContentScale.Fit,
+                filterQuality = FilterQuality.None
+            )
+        } else {
+            McText(
+                text, size = size,
+                color = if (enabled) Color.White else Color(0xFF9A9A9A),
+                shadow = enabled,
+                maxLines = maxLines
+            )
+        }
     }
 }
 

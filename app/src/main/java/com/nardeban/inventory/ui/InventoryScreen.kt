@@ -198,6 +198,12 @@ fun InventoryScreen(store: InventoryStore) {
     // Keep selectedContainer valid if it was removed
     val container = if (selectedContainer in store.containers) selectedContainer else DEFAULT_CONTAINER
     val containerItems = store.items.filter { it.container == container }
+    val containerIcon = if (container.equals(DEFAULT_CONTAINER, ignoreCase = true)) {
+        null
+    } else {
+        store.containerIcons[container]
+    }
+    val containerIconBitmap = rememberItemBitmap(store, containerIcon)
 
     val categories = containerItems.map { it.category }.distinct().sortedBy { it.lowercase() }
     val counts = containerItems.groupingBy { it.category }.eachCount()
@@ -226,7 +232,7 @@ fun InventoryScreen(store: InventoryStore) {
         delay(6000)
         item.imageFile?.let { file ->
             if (store.items.none { it.imageFile == file }) {
-                store.deleteImage(file)
+                store.deleteImageIfUnused(file)
             }
         }
         pendingUndo = null
@@ -236,7 +242,7 @@ fun InventoryScreen(store: InventoryStore) {
         // Commit any previous pending delete immediately
         pendingUndo?.imageFile?.let { oldFile ->
             if (store.items.none { it.imageFile == oldFile }) {
-                store.deleteImage(oldFile)
+                store.deleteImageIfUnused(oldFile)
             }
         }
         val removed = store.removeTemporarily(item.id)
@@ -266,7 +272,8 @@ fun InventoryScreen(store: InventoryStore) {
                                 container,
                                 { showContainers = true },
                                 Modifier.weight(1f),
-                                minHeight = 32.dp
+                                minHeight = 32.dp,
+                                icon = containerIconBitmap
                             )
                             McButton(
                                 sort.label,

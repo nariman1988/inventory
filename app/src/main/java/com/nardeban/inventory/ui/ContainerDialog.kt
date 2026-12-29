@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -18,7 +19,7 @@ import androidx.compose.ui.window.Dialog
 import com.nardeban.inventory.data.DEFAULT_CONTAINER
 import com.nardeban.inventory.data.InventoryStore
 
-/** Switch between named containers (chests), add new ones, or delete custom ones. */
+/** Switch between containers (chests), choose chest icons, or delete custom chests. */
 @Composable
 fun ContainerDialog(
     store: InventoryStore,
@@ -26,8 +27,35 @@ fun ContainerDialog(
     onSelect: (String) -> Unit,
     onClose: () -> Unit
 ) {
-    var newName by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf<String?>(null) }
+    var iconTarget by remember { mutableStateOf<String?>(null) }
+    var addingChest by remember { mutableStateOf(false) }
+
+    if (addingChest) {
+        ChestIconDialog(
+            store = store,
+            containerName = null,
+            onSelect = { icon ->
+                val added = store.addChest(icon)
+                if (added != null) {
+                    onSelect(added)
+                    onClose()
+                }
+            },
+            onClose = { addingChest = false }
+        )
+    }
+
+    iconTarget?.let { target ->
+        ChestIconDialog(
+            store = store,
+            containerName = target,
+            onSelect = { icon ->
+                store.setContainerIcon(target, icon.takeIf { it.isNotBlank() })
+            },
+            onClose = { iconTarget = null }
+        )
+    }
 
     Dialog(onDismissRequest = onClose) {
         McPanel(Modifier.fillMaxWidth()) {
@@ -35,21 +63,32 @@ fun ContainerDialog(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                McText("Containers")
+                McText("Chests")
+                McText("Custom chests can be shown by icon instead of a name.", size = 14.dp)
                 store.containers.forEach { name ->
                     val count = store.items.count { it.container == name }
                     val isDefault = name.equals(DEFAULT_CONTAINER, ignoreCase = true)
                     val selected = name == current
+                    val icon = if (isDefault) null else store.containerIcons[name]
+                    val iconBitmap = rememberItemBitmap(store, icon)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         McButton(
-                            "$name ($count)",
-                            { onSelect(name); onClose() },
-                            Modifier.weight(1f),
-                            highlighted = selected
+                            text = if (icon == null) "$name ($count)" else name,
+                            onClick = { onSelect(name); onClose() },
+                            modifier = Modifier.weight(1f),
+                            highlighted = selected,
+                            icon = iconBitmap
                         )
+                        if (!isDefault) {
+                            McButton(
+                                "Icon",
+                                { iconTarget = name },
+                                Modifier.width(56.dp)
+                            )
+                        }
                         if (!isDefault) {
                             val confirming = confirmDelete == name
                             McButton(
@@ -69,25 +108,11 @@ fun ContainerDialog(
                     }
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    McField(newName, { newName = it.take(24) }, "New container", Modifier.weight(1f))
-                    McButton(
-                        "Add",
-                        {
-                            val added = store.addContainer(newName)
-                            if (added != null) {
-                                newName = ""
-                                onSelect(added)
-                                onClose()
-                            }
-                        },
-                        enabled = newName.isNotBlank()
-                    )
-                }
-
+                McButton(
+                    "Add chest",
+                    { addingChest = true },
+                    Modifier.fillMaxWidth()
+                )
                 McButton("Done", onClose, Modifier.fillMaxWidth())
             }
         }
