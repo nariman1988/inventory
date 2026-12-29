@@ -10,6 +10,7 @@ A Minecraft-style home inventory for Android (Kotlin + Jetpack Compose, no extra
 - Long-press and drag items to reorder them in Default sort
 - Search by name or note, sort by default order / name / amount
 - Music player loops all songs automatically with a Shuffle toggle
+- Two APK releases are published: `latest` includes the bundled songs, while `latest-no-music` keeps the player and phone-import support but omits the bundled song files
 - Backup: export the whole inventory (containers, items + pictures) to a zip, restore it later
 - Data is saved on the phone (pictures are stored as small square icons)
 
