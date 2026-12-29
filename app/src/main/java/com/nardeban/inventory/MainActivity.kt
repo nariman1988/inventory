@@ -6,8 +6,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,8 +41,10 @@ class MainActivity : ComponentActivity() {
                     MusicPlayer.startAutoPlay(applicationContext)
                 }
             }
-            Crossfade(targetState = loaded, animationSpec = tween(220), label = "loading") { done ->
-                if (done) InventoryScreen(store) else LoadingScreen(onSkip = { loaded = true })
+            if (loaded) {
+                InventoryScreen(store)
+            } else {
+                LoadingScreen()
             }
         }
     }
