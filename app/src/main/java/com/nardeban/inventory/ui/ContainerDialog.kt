@@ -147,8 +147,8 @@ fun ContainerDialog(
                                     detectDragGesturesAfterLongPress(
                                         onDragStart = { startOffset ->
                                             val hit = listState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
-                                                startOffset.y >= info.offset.y &&
-                                                    startOffset.y <= info.offset.y + info.size.height
+                                                startOffset.y >= info.offset &&
+                                                    startOffset.y <= info.offset + info.size
                                             }
                                             val name = hit?.key as? String
                                             if (name != null) {
@@ -164,8 +164,8 @@ fun ContainerDialog(
                                         onDragEnd = {
                                             val from = draggingContainer
                                             val to = listState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
-                                                dragPos.y >= info.offset.y &&
-                                                    dragPos.y <= info.offset.y + info.size.height
+                                                dragPos.y >= info.offset &&
+                                                    dragPos.y <= info.offset + info.size
                                             }?.key as? String
                                             if (from != null && to != null && from != to) {
                                                 store.reorderContainers(from, to)
