@@ -54,7 +54,7 @@ fun BackupDialog(store: InventoryStore, onClose: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 McText("Backup")
-                McText("Save all items and pictures to a zip file, or restore them later.", size = 14.dp)
+                McText("Save all items, chest icons, and pictures to a zip file, or restore them later.", size = 14.dp)
                 McButton(
                     "Export backup",
                     { exportLauncher.launch("inventory-backup.zip") },

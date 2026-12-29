@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.net.Uri
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.exifinterface.media.ExifInterface
 import org.json.JSONArray
 import org.json.JSONObject
@@ -29,6 +30,8 @@ class InventoryStore(context: Context) {
 
     val items = mutableStateListOf<Item>()
     val containers = mutableStateListOf<String>()
+    /** Custom chest icons keyed by their internal container name. Inventory never uses this map. */
+    val containerIcons = mutableStateMapOf<String, String>()
 
     init {
         load()
@@ -63,6 +66,8 @@ class InventoryStore(context: Context) {
 
     private fun load() {
         containers.clear()
+        items.clear()
+        containerIcons.clear()
         val rawContainers = prefs.getString("containers", null)
         if (rawContainers != null) {
             try {
@@ -79,23 +84,45 @@ class InventoryStore(context: Context) {
         }
         ensureDefaultContainer()
 
-        val raw = prefs.getString("items", null) ?: return
-        try {
-            val loaded = parseItems(JSONArray(raw))
-            items.addAll(loaded)
-            loaded.forEach { item ->
-                if (containers.none { it.equals(item.container, ignoreCase = true) }) {
-                    containers.add(item.container)
+        var slotsChanged = false
+        val raw = prefs.getString("items", null)
+        if (raw != null) {
+            try {
+                val loaded = parseItems(JSONArray(raw))
+                items.addAll(loaded)
+                loaded.forEach { item ->
+                    if (containers.none { it.equals(item.container, ignoreCase = true) }) {
+                        containers.add(item.container)
+                    }
                 }
+                slotsChanged = assignMissingSlots()
+            } catch (_: Exception) {
+                // corrupted data: start empty rather than crash
             }
-            assignMissingSlots()
+        }
+        loadContainerIcons()
+        if (slotsChanged) save()
+    }
+
+    private fun loadContainerIcons() {
+        val raw = prefs.getString("container_icons", null) ?: return
+        try {
+            val obj = JSONObject(raw)
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val savedName = keys.next()
+                if (savedName.equals(DEFAULT_CONTAINER, ignoreCase = true) || obj.isNull(savedName)) continue
+                val name = containers.firstOrNull { it.equals(savedName, ignoreCase = true) } ?: continue
+                val icon = obj.optString(savedName, "").ifBlank { null } ?: continue
+                containerIcons[name] = icon
+            }
         } catch (_: Exception) {
-            // corrupted data: start empty rather than crash
+            // Ignore a corrupted icon map without losing the containers or items.
         }
     }
 
     /** Gives any item with slot < 0 or a colliding slot the first free index in its container. */
-    private fun assignMissingSlots() {
+    private fun assignMissingSlots(): Boolean {
         var changed = false
         val usedByContainer = mutableMapOf<String, MutableSet<Int>>()
         for (i in items.indices) {
@@ -111,7 +138,7 @@ class InventoryStore(context: Context) {
                 used.add(item.slot)
             }
         }
-        if (changed) save()
+        return changed
     }
 
     fun nextFreeSlot(container: String): Int {
@@ -133,6 +160,7 @@ class InventoryStore(context: Context) {
                     .put("count", it.count)
                     .put("image", it.imageFile ?: JSONObject.NULL)
                     .put("container", it.container)
+                    .put("slot", it.slot)
             )
         }
         return arr
@@ -144,10 +172,17 @@ class InventoryStore(context: Context) {
         return arr
     }
 
+    private fun serializeContainerIcons(): JSONObject {
+        val obj = JSONObject()
+        containerIcons.forEach { (name, icon) -> obj.put(name, icon) }
+        return obj
+    }
+
     private fun save() {
         prefs.edit()
             .putString("items", serializeItems().toString())
             .putString("containers", serializeContainers().toString())
+            .putString("container_icons", serializeContainerIcons().toString())
             .apply()
     }
 
@@ -161,15 +196,45 @@ class InventoryStore(context: Context) {
         return trimmed
     }
 
+    /** Creates an icon-first chest without asking for a user-visible name. */
+    fun addChest(icon: String): String? {
+        if (icon.isBlank()) return null
+        var number = 1
+        while (true) {
+            val candidate = "Chest $number"
+            if (containers.none { it.equals(candidate, ignoreCase = true) }) {
+                containers.add(candidate)
+                containerIcons[candidate] = icon
+                save()
+                return candidate
+            }
+            number++
+        }
+    }
+
+    fun setContainerIcon(name: String, icon: String?) {
+        if (name.equals(DEFAULT_CONTAINER, ignoreCase = true)) return
+        val actualName = containers.firstOrNull { it.equals(name, ignoreCase = true) } ?: return
+        val oldIcon = containerIcons[actualName]
+        val newIcon = icon?.takeIf { it.isNotBlank() }
+        if (newIcon == null) containerIcons.remove(actualName) else containerIcons[actualName] = newIcon
+        save()
+        if (oldIcon != null && oldIcon != newIcon) deleteImageIfUnused(oldIcon)
+    }
+
     fun deleteContainer(name: String) {
         if (name.equals(DEFAULT_CONTAINER, ignoreCase = true)) return
-        containers.removeAll { it.equals(name, ignoreCase = true) }
+        val actualName = containers.firstOrNull { it.equals(name, ignoreCase = true) } ?: return
+        val oldIcon = containerIcons[actualName]
+        containers.remove(actualName)
+        containerIcons.remove(actualName)
         for (i in items.indices) {
-            if (items[i].container.equals(name, ignoreCase = true)) {
+            if (items[i].container.equals(actualName, ignoreCase = true)) {
                 items[i] = items[i].copy(container = DEFAULT_CONTAINER)
             }
         }
         save()
+        if (oldIcon != null) deleteImageIfUnused(oldIcon)
     }
 
     fun upsert(item: Item) {
@@ -178,19 +243,20 @@ class InventoryStore(context: Context) {
         }
         val withSlot = if (item.slot < 0) item.copy(slot = nextFreeSlot(item.container)) else item
         val idx = items.indexOfFirst { it.id == withSlot.id }
+        val oldImage = if (idx >= 0) items[idx].imageFile else null
         if (idx >= 0) {
-            val old = items[idx].imageFile
-            if (old != null && old != withSlot.imageFile) deleteImage(old)
             items[idx] = withSlot
         } else {
             items.add(withSlot)
         }
+        if (oldImage != null && oldImage != withSlot.imageFile) deleteImageIfUnused(oldImage)
         save()
     }
 
     fun delete(id: String) {
-        items.firstOrNull { it.id == id }?.imageFile?.let { deleteImage(it) }
+        val oldImage = items.firstOrNull { it.id == id }?.imageFile
         items.removeAll { it.id == id }
+        if (oldImage != null) deleteImageIfUnused(oldImage)
         save()
     }
 
@@ -270,9 +336,17 @@ class InventoryStore(context: Context) {
         File(imageDir, name).delete()
     }
 
-    /** Removes image files on disk that are no longer referenced by any item. */
+    /** Deletes a picture only when neither an item nor a custom chest still uses it. */
+    fun deleteImageIfUnused(name: String?) {
+        if (name == null || name.startsWith(ASSET_ICON_PREFIX)) return
+        val usedByItem = items.any { it.imageFile == name }
+        val usedByChest = containerIcons.values.any { it == name }
+        if (!usedByItem && !usedByChest) deleteImage(name)
+    }
+
+    /** Removes image files on disk that are no longer referenced by an item or chest. */
     fun cleanOrphanImages(keep: Set<String> = emptySet()) {
-        val used = items.mapNotNull { it.imageFile }.toSet() + keep
+        val used = items.mapNotNull { it.imageFile }.toSet() + containerIcons.values + keep
         imageDir.listFiles().orEmpty().forEach { file ->
             if (file.isFile && file.name !in used) {
                 file.delete()
@@ -366,11 +440,12 @@ class InventoryStore(context: Context) {
                 ZipOutputStream(out.buffered()).use { zip ->
                     val root = JSONObject()
                         .put("containers", serializeContainers())
+                        .put("containerIcons", serializeContainerIcons())
                         .put("items", serializeItems())
                     zip.putNextEntry(ZipEntry("inventory.json"))
                     zip.write(root.toString().toByteArray())
                     zip.closeEntry()
-                    items.mapNotNull { it.imageFile }
+                    (items.mapNotNull { it.imageFile } + containerIcons.values)
                         .filterNot { it.startsWith(ASSET_ICON_PREFIX) }
                         .distinct()
                         .forEach { name ->
@@ -420,9 +495,11 @@ class InventoryStore(context: Context) {
             }
             val data = json?.trim() ?: return false
             val restoredContainers = mutableListOf<String>()
+            var iconData: JSONObject? = null
             val arr: JSONArray
             if (data.startsWith("{")) {
                 val root = JSONObject(data)
+                iconData = root.optJSONObject("containerIcons")
                 val cArr = root.optJSONArray("containers")
                 if (cArr != null) {
                     for (i in 0 until cArr.length()) {
@@ -451,9 +528,26 @@ class InventoryStore(context: Context) {
                     restoredContainers.add(item.container)
                 }
             }
+            val restoredIcons = mutableMapOf<String, String>()
+            iconData?.let { icons ->
+                val keys = icons.keys()
+                while (keys.hasNext()) {
+                    val savedName = keys.next()
+                    if (savedName.equals(DEFAULT_CONTAINER, ignoreCase = true) || icons.isNull(savedName)) continue
+                    val name = restoredContainers.firstOrNull { it.equals(savedName, ignoreCase = true) } ?: continue
+                    val savedIcon = icons.optString(savedName, "").ifBlank { null } ?: continue
+                    val mappedIcon = when {
+                        savedIcon.startsWith(ASSET_ICON_PREFIX) -> savedIcon
+                        else -> imageMap[savedIcon]
+                    }
+                    if (mappedIcon != null) restoredIcons[name] = mappedIcon
+                }
+            }
             containers.clear()
             containers.addAll(restoredContainers)
             ensureDefaultContainer()
+            containerIcons.clear()
+            restoredIcons.forEach { (name, icon) -> containerIcons[name] = icon }
             items.clear()
             items.addAll(restored)
             save()

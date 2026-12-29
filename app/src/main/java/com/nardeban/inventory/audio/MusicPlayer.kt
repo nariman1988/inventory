@@ -22,6 +22,8 @@ object MusicPlayer {
     private val EXTENSIONS = setOf("mp3", "ogg", "m4a", "wav")
     private const val PREFS_NAME = "music"
     private const val KEY_SHUFFLE = "shuffle"
+    private const val KEY_LOOP_ONE = "loop_one"
+    private const val KEY_CURRENT = "current"
 
     private var player: MediaPlayer? = null
     private var prefsLoaded = false
@@ -58,23 +60,56 @@ object MusicPlayer {
     var shuffle by mutableStateOf(false)
         private set
 
+    /** When true, only the currently selected track repeats instead of advancing. */
+    var loopOne by mutableStateOf(false)
+        private set
+
     private fun ensurePrefs(context: Context) {
         if (!prefsLoaded) {
-            shuffle = context.applicationContext
-                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getBoolean(KEY_SHUFFLE, false)
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            shuffle = prefs.getBoolean(KEY_SHUFFLE, false)
+            loopOne = prefs.getBoolean(KEY_LOOP_ONE, false)
+            // Loop one and shuffle are alternative playback modes.
+            if (loopOne) shuffle = false
             prefsLoaded = true
         }
     }
 
-    fun toggleShuffle(context: Context) {
-        ensurePrefs(context)
-        shuffle = !shuffle
-        context.applicationContext
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private fun saveModes(context: Context) {
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_SHUFFLE, shuffle)
+            .putBoolean(KEY_LOOP_ONE, loopOne)
             .apply()
+    }
+
+    fun setLoopAll(context: Context) {
+        ensurePrefs(context)
+        shuffle = false
+        loopOne = false
+        player?.isLooping = false
+        saveModes(context)
+    }
+
+    fun toggleShuffle(context: Context) {
+        ensurePrefs(context)
+        val newValue = !shuffle
+        shuffle = newValue
+        if (newValue) {
+            loopOne = false
+            player?.isLooping = false
+        }
+        saveModes(context)
+    }
+
+    fun toggleLoopOne(context: Context) {
+        ensurePrefs(context)
+        val newValue = !loopOne
+        loopOne = newValue
+        if (newValue) shuffle = false
+        // Apply immediately when a song is already playing; the next play() uses the same flag.
+        player?.isLooping = newValue
+        saveModes(context)
     }
 
     private fun folder(context: Context) = File(context.filesDir, "music").apply { mkdirs() }
@@ -82,9 +117,14 @@ object MusicPlayer {
     private fun isAudio(name: String) = name.substringAfterLast('.', "").lowercase() in EXTENSIONS
 
     fun tracks(context: Context): List<Track> {
-        val bundled = context.assets.list("music").orEmpty()
-            .filter { isAudio(it) }
-            .map { Track(it.substringBeforeLast('.'), "music/$it", null) }
+        val bundled = try {
+            context.assets.list("music").orEmpty()
+                .filter { isAudio(it) }
+                .map { Track(it.substringBeforeLast('.'), "music/$it", null) }
+        } catch (_: Exception) {
+            // The no-music APK does not contain this asset directory.
+            emptyList()
+        }
         val added = folder(context).listFiles().orEmpty()
             .filter { isAudio(it.name) }
             .map { Track(it.nameWithoutExtension, null, it) }
@@ -97,7 +137,14 @@ object MusicPlayer {
         ensurePrefs(appContext)
         val list = tracks(appContext)
         if (list.isEmpty()) return
-        val first = if (shuffle) list[Random.nextInt(list.size)] else list.first()
+        // In Loop one mode, resume the last selected song when it is still available.
+        val savedKey = if (loopOne) {
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_CURRENT, null)
+        } else {
+            null
+        }
+        val selected = savedKey?.let { key -> list.firstOrNull { it.key == key } }
+        val first = selected ?: if (shuffle) list[Random.nextInt(list.size)] else list.first()
         play(appContext, first)
     }
 
@@ -114,12 +161,18 @@ object MusicPlayer {
             } else {
                 p.setDataSource(track.file!!.path)
             }
-            p.isLooping = false
-            p.setOnCompletionListener { playNext(appContext, track.key) }
+            p.isLooping = loopOne
+            p.setOnCompletionListener {
+                if (!loopOne) playNext(appContext, track.key)
+            }
             p.prepare()
             p.start()
             player = p
             current = track.key
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_CURRENT, track.key)
+                .apply()
         } catch (_: Exception) {
             p.release()
         }
@@ -129,6 +182,11 @@ object MusicPlayer {
         val list = tracks(context)
         if (list.isEmpty()) {
             stop()
+            return
+        }
+        if (loopOne) {
+            val repeated = list.firstOrNull { it.key == finishedKey }
+            if (repeated != null) play(context, repeated) else stop()
             return
         }
         val next = if (shuffle && list.size > 1) {
