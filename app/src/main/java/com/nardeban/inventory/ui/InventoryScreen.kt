@@ -1,6 +1,11 @@
 package com.nardeban.inventory.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
 import android.graphics.BitmapFactory
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -49,6 +54,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -65,6 +71,15 @@ import com.nardeban.inventory.data.Item
 import kotlinx.coroutines.delay
 
 private const val TOTAL_SLOTS = DEFAULT_CONTAINER_SLOTS
+private const val TELEGRAM_URL = "https://t.me/IMMORTAL_MGS"
+
+private fun openTelegram(context: Context) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(TELEGRAM_URL)))
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, "No app can open this Telegram link", Toast.LENGTH_SHORT).show()
+    }
+}
 
 /** Grid ordering, cycled with the Sort button. */
 private enum class SortMode(val label: String) {
@@ -252,6 +267,7 @@ fun InventoryScreen(store: InventoryStore) {
     }
 
     val gridState = rememberLazyGridState()
+    val context = LocalContext.current
 
     Box(Modifier.fillMaxSize()) {
         DirtBackground()
@@ -436,28 +452,14 @@ fun InventoryScreen(store: InventoryStore) {
                         }
                         Spacer(Modifier.height(8.dp))
                         val undoItem = pendingUndo
-                        if (undoItem != null) {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (undoItem != null) {
                                 McText("Deleted ${undoItem.name}", Modifier.weight(1f), maxLines = 1)
-                                McButton(
-                                    "Undo",
-                                    {
-                                        store.restore(undoItem)
-                                        Sounds.pickup()
-                                        pendingUndo = null
-                                    },
-                                    minHeight = 32.dp
-                                )
-                            }
-                        } else {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                            } else {
                                 McText(
                                     when {
                                         containerItems.isEmpty() -> "Tap a slot to add an item"
@@ -467,6 +469,33 @@ fun InventoryScreen(store: InventoryStore) {
                                     Modifier.weight(1f),
                                     maxLines = 1
                                 )
+                            }
+                            McText(
+                                "@IMMORTAL_MGS",
+                                Modifier
+                                    .clickable {
+                                        Sounds.click()
+                                        openTelegram(context)
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 6.dp)
+                                    .semantics {
+                                        contentDescription = "Open Telegram chat with @IMMORTAL_MGS"
+                                    },
+                                size = 12.dp,
+                                color = Mc.ButtonHot,
+                                maxLines = 1
+                            )
+                            if (undoItem != null) {
+                                McButton(
+                                    "Undo",
+                                    {
+                                        store.restore(undoItem)
+                                        Sounds.pickup()
+                                        pendingUndo = null
+                                    },
+                                    minHeight = 32.dp
+                                )
+                            } else {
                                 McButton("Backup", { showBackup = true }, minHeight = 32.dp)
                             }
                         }
