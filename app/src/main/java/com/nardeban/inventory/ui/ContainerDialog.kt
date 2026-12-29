@@ -9,17 +9,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,7 +33,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.window.Dialog
@@ -169,6 +171,7 @@ fun ContainerDialog(
     var draggingContainer by remember { mutableStateOf<String?>(null) }
     var dragPos by remember { mutableStateOf(Offset.Zero) }
     var dropTarget by remember { mutableStateOf<ContainerDropTarget?>(null) }
+    var previewSize by remember { mutableStateOf(IntSize.Zero) }
     var dragEdge by remember { mutableStateOf(0) }
     val listState = rememberLazyListState()
 
@@ -256,9 +259,9 @@ fun ContainerDialog(
     }
 
     Dialog(onDismissRequest = onClose) {
-        McPanel(Modifier.fillMaxWidth().heightIn(max = 600.dp)) {
+        McPanel(Modifier.fillMaxWidth().fillMaxHeight(0.9f)) {
             Column(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
@@ -296,33 +299,36 @@ fun ContainerDialog(
                             size = 14.dp
                         )
                         if (showSort) {
-                            McButton(
-                                "Time modified",
-                                {
-                                    store.sortContainers(ContainerSortMode.TIME_MODIFIED)
-                                    showSort = false
-                                },
-                                Modifier.fillMaxWidth()
-                            )
-                            McButton(
-                                "Default",
-                                {
-                                    store.sortContainers(ContainerSortMode.DEFAULT_LAYOUT)
-                                    showSort = false
-                                },
-                                Modifier.fillMaxWidth()
-                            )
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                McButton(
+                                    "Time modified",
+                                    {
+                                        store.sortContainers(ContainerSortMode.TIME_MODIFIED)
+                                        showSort = false
+                                    },
+                                    Modifier.weight(1f)
+                                )
+                                McButton(
+                                    "Default",
+                                    {
+                                        store.sortContainers(ContainerSortMode.DEFAULT_LAYOUT)
+                                        showSort = false
+                                    },
+                                    Modifier.weight(1f)
+                                )
+                            }
                         }
 
-                        val listHeight = if (showSort) 200.dp else 320.dp
                         Box(
-                            Modifier.fillMaxWidth().height(listHeight)
+                            Modifier.weight(1f).fillMaxWidth()
                         ) {
                             LazyColumn(
                                 state = listState,
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .fillMaxHeight()
+                                    .fillMaxSize()
                                     .pointerInput(Unit) {
                                         detectDragGesturesAfterLongPress(
                                             onDragStart = { startOffset ->
@@ -439,13 +445,13 @@ fun ContainerDialog(
                                 Box(
                                     Modifier
                                         .zIndex(10f)
+                                        .onSizeChanged { previewSize = it }
                                         .offset {
                                             IntOffset(
-                                                dragPos.x.roundToInt(),
-                                                dragPos.y.roundToInt()
+                                                (dragPos.x - previewSize.width / 2f).roundToInt(),
+                                                (dragPos.y - previewSize.height / 2f).roundToInt()
                                             )
                                         }
-                                        .padding(start = 12.dp, top = 12.dp)
                                 ) {
                                     ContainerDragPreview(store, name)
                                 }
@@ -461,30 +467,38 @@ fun ContainerDialog(
                     }
 
                     ContainerPanelTab.ADD -> {
-                        McText("Add container")
-                        McText(
-                            "Choose a type. A name is generated automatically and the icon is optional.",
-                            size = 14.dp
-                        )
-                        val addTypes = listOf(
-                            ContainerType.CHEST,
-                            ContainerType.BARREL,
-                            ContainerType.DOUBLE_CHEST,
-                            ContainerType.SHULKER_BOX,
-                            ContainerType.ENDER_CHEST
-                        )
-                        addTypes.forEach { type ->
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            McText("Add container")
+                            McText(
+                                "Choose a type. A name is generated automatically and the icon is optional.",
+                                size = 14.dp
+                            )
+                            val addTypes = listOf(
+                                ContainerType.CHEST,
+                                ContainerType.BARREL,
+                                ContainerType.DOUBLE_CHEST,
+                                ContainerType.SHULKER_BOX,
+                                ContainerType.ENDER_CHEST
+                            )
+                            addTypes.forEach { type ->
+                                McButton(
+                                    "Add ${type.label}",
+                                    { addingType = type },
+                                    Modifier.fillMaxWidth()
+                                )
+                            }
                             McButton(
-                                "Add ${type.label}",
-                                { addingType = type },
+                                "Back to containers",
+                                { tab = ContainerPanelTab.CONTAINERS },
                                 Modifier.fillMaxWidth()
                             )
                         }
-                        McButton(
-                            "Back to containers",
-                            { tab = ContainerPanelTab.CONTAINERS },
-                            Modifier.fillMaxWidth()
-                        )
                         McButton("Done", onClose, Modifier.fillMaxWidth())
                     }
                 }
