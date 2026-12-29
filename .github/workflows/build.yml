@@ -24,28 +24,73 @@ jobs:
       - name: Build debug APK
         run: gradle :app:assembleDebug
 
-      - name: Verify APK archive
+      - name: Create APK without bundled music
         run: |
-          APK=app/build/outputs/apk/debug/app-debug.apk
-          ls -lh "$APK"
-          sha256sum "$APK"
-          unzip -t "$APK" | tail -5
+          set -euo pipefail
+          FULL_APK=app/build/outputs/apk/debug/app-debug.apk
+          NO_MUSIC_APK=app/build/outputs/apk/debug/app-no-music-debug.apk
+          cp "$FULL_APK" "$NO_MUSIC_APK"
+          zip -q -d "$NO_MUSIC_APK" 'assets/music/*'
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
-          if [ -n "$APKSIGNER" ]; then "$APKSIGNER" verify --verbose "$APK"; fi
+          if [ -z "$APKSIGNER" ]; then
+            echo "apksigner was not found"
+            exit 1
+          fi
+          # Removing ZIP entries invalidates the old signature, so sign this APK again.
+          "$APKSIGNER" sign \
+            --ks app/debug.keystore \
+            --ks-key-alias androiddebugkey \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            "$NO_MUSIC_APK"
+          if unzip -Z1 "$NO_MUSIC_APK" | grep 'assets/music/' >/dev/null; then
+            echo "Bundled music files are still present in the no-music APK"
+            exit 1
+          fi
+
+      - name: Verify APK archives
+        run: |
+          set -euo pipefail
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          if [ -z "$APKSIGNER" ]; then
+            echo "apksigner was not found"
+            exit 1
+          fi
+          for APK in \
+            app/build/outputs/apk/debug/app-debug.apk \
+            app/build/outputs/apk/debug/app-no-music-debug.apk; do
+            ls -lh "$APK"
+            sha256sum "$APK"
+            unzip -t "$APK" | tail -5
+            "$APKSIGNER" verify --verbose "$APK"
+          done
 
       - uses: actions/upload-artifact@v4
         with:
           name: inventory-apk
           path: app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Publish direct APK download (no zip)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inventory-apk-no-music
+          path: app/build/outputs/apk/debug/app-no-music-debug.apk
+
+      - name: Publish direct APK downloads
         if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          APK=app/build/outputs/apk/debug/app-debug.apk
+          FULL_APK=app/build/outputs/apk/debug/app-debug.apk
+          NO_MUSIC_APK=app/build/outputs/apk/debug/app-no-music-debug.apk
           if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest "$APK" --clobber
+            gh release upload latest "$FULL_APK" --clobber
           else
-            gh release create latest "$APK" --title "Latest Build" --notes "Direct APK download (no zip extraction needed)."
+            gh release create latest "$FULL_APK" --title "Latest Build" --notes "Direct APK download with bundled music."
+          fi
+          if gh release view latest-no-music >/dev/null 2>&1; then
+            gh release upload latest-no-music "$NO_MUSIC_APK" --clobber
+          else
+            gh release create latest-no-music "$NO_MUSIC_APK" --title "Latest Build (No Bundled Music)" --notes "Music player included; bundled music files removed. Add songs from your phone in the Music screen."
           fi
