@@ -214,9 +214,15 @@ fun ContainerDialog(
         val name = draggingContainer ?: return@LaunchedEffect
         if (dragEdge == 0) return@LaunchedEffect
         while (draggingContainer == name && dragEdge != 0) {
-            val amount = if (dragEdge < 0) -24f else 24f
-            listState.scrollBy(amount)
-            delay(16)
+            val lastIndex = store.containers.lastIndex
+            if (lastIndex >= 0) {
+                val direction = if (dragEdge < 0) -1 else 1
+                val nextIndex = (listState.firstVisibleItemIndex + direction).coerceIn(0, lastIndex)
+                if (nextIndex != listState.firstVisibleItemIndex) {
+                    listState.scrollToItem(nextIndex)
+                }
+            }
+            delay(80)
             updateDropTarget(dragPos)
         }
     }
