@@ -22,7 +22,17 @@ jobs:
           gradle-version: 8.9
 
       - name: Build debug APK
-        run: gradle :app:assembleDebug
+        run: |
+          set +e
+          gradle :app:assembleDebug > /tmp/inventory-build.log 2>&1
+          status=$?
+          cat /tmp/inventory-build.log
+          if [ "$status" -ne 0 ]; then
+            grep -E '(^e:|^w:|error:|FAILURE:|What went wrong|Execution failed|Exception|Could not)' /tmp/inventory-build.log | head -n 40 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done || true
+          fi
+          exit "$status"
 
       - name: Create APK without bundled music
         run: |
