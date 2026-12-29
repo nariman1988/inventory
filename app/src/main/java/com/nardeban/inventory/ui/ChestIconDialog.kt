@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,11 +20,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.nardeban.inventory.data.ContainerType
 import com.nardeban.inventory.data.InventoryStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -34,7 +37,8 @@ import kotlinx.coroutines.withContext
 fun ChestIconDialog(
     store: InventoryStore,
     containerName: String?,
-    onSelect: (String) -> Unit,
+    containerType: ContainerType = ContainerType.CHEST,
+    onSelect: (String?) -> Unit,
     onClose: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -42,7 +46,12 @@ fun ChestIconDialog(
     var showPresets by remember { mutableStateOf(false) }
     var pendingCrop by remember { mutableStateOf<Bitmap?>(null) }
     var message by remember { mutableStateOf("") }
-    val currentIcon = containerName?.let { store.containerIcons[it] }
+    val currentIcon = if (containerName != null) {
+        store.containerEffectiveIcon(containerName)
+    } else {
+        store.defaultContainerIcon(containerType)
+    }
+    val currentCustomIcon = containerName?.let { store.containerIcons[it] }
     val currentBitmap = rememberItemBitmap(store, currentIcon)
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -106,20 +115,35 @@ fun ChestIconDialog(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                McText(if (containerName == null) "Add chest" else "Chest icon")
                 McText(
-                    if (containerName == null) "Choose an icon; no chest name is needed." else "Choose a default icon or an image from your device.",
+                    if (containerName == null) "Add ${containerType.label.lowercase()}" else "${containerType.label} icon"
+                )
+                McText(
+                    if (containerName == null) {
+                        "Choose an icon, or add without one."
+                    } else {
+                        "Remove a custom icon to restore the type default."
+                    },
                     size = 14.dp
                 )
-                if (currentBitmap != null) {
-                    McSlot(Modifier.size(72.dp)) {
-                        Image(
-                            bitmap = currentBitmap,
-                            contentDescription = "Current chest icon",
-                            modifier = Modifier.fillMaxSize().padding(8.dp),
-                            contentScale = ContentScale.Fit,
-                            filterQuality = FilterQuality.None
-                        )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    McText(containerType.label, Modifier.weight(1f))
+                    if (currentBitmap != null) {
+                        McSlot(Modifier.size(72.dp)) {
+                            Image(
+                                bitmap = currentBitmap,
+                                contentDescription = "Current ${containerType.label} icon",
+                                modifier = Modifier.fillMaxSize().padding(8.dp),
+                                contentScale = ContentScale.Fit,
+                                filterQuality = FilterQuality.None
+                            )
+                        }
+                    } else {
+                        McText("+", size = 32.dp)
                     }
                 }
                 McButton("Default icons", { showPresets = true }, Modifier.fillMaxWidth())
@@ -132,11 +156,20 @@ fun ChestIconDialog(
                     },
                     Modifier.fillMaxWidth()
                 )
-                if (containerName != null && currentIcon != null) {
+                if (containerName == null) {
                     McButton(
-                        "Remove icon",
+                        "Add without icon",
                         {
-                            onSelect("")
+                            onSelect(null)
+                            onClose()
+                        },
+                        Modifier.fillMaxWidth()
+                    )
+                } else if (currentCustomIcon != null) {
+                    McButton(
+                        "Remove custom icon",
+                        {
+                            onSelect(null)
                             onClose()
                         },
                         Modifier.fillMaxWidth(),

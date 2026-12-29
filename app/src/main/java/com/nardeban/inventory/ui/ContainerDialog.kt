@@ -16,10 +16,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.nardeban.inventory.data.ContainerType
 import com.nardeban.inventory.data.DEFAULT_CONTAINER
 import com.nardeban.inventory.data.InventoryStore
 
-/** Switch between containers (chests), choose chest icons, or delete custom chests. */
+/** Switch between containers, add typed containers, choose icons, or delete custom containers. */
 @Composable
 fun ContainerDialog(
     store: InventoryStore,
@@ -29,20 +30,21 @@ fun ContainerDialog(
 ) {
     var confirmDelete by remember { mutableStateOf<String?>(null) }
     var iconTarget by remember { mutableStateOf<String?>(null) }
-    var addingChest by remember { mutableStateOf(false) }
+    var addingType by remember { mutableStateOf<ContainerType?>(null) }
 
-    if (addingChest) {
+    addingType?.let { type ->
         ChestIconDialog(
             store = store,
             containerName = null,
+            containerType = type,
             onSelect = { icon ->
-                val added = store.addChest(icon)
+                val added = store.addChest(icon, type)
                 if (added != null) {
                     onSelect(added)
                     onClose()
                 }
             },
-            onClose = { addingChest = false }
+            onClose = { addingType = null }
         )
     }
 
@@ -50,8 +52,9 @@ fun ContainerDialog(
         ChestIconDialog(
             store = store,
             containerName = target,
+            containerType = store.containerType(target),
             onSelect = { icon ->
-                store.setContainerIcon(target, icon.takeIf { it.isNotBlank() })
+                store.setContainerIcon(target, icon)
             },
             onClose = { iconTarget = null }
         )
@@ -63,33 +66,33 @@ fun ContainerDialog(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                McText("Chests")
-                McText("Custom chests can be shown by icon instead of a name.", size = 14.dp)
+                McText("Containers")
+                McText("Type label on the left, icon on the right. Icons are optional.", size = 14.dp)
                 store.containers.forEach { name ->
                     val count = store.items.count { it.container == name }
                     val isDefault = name.equals(DEFAULT_CONTAINER, ignoreCase = true)
                     val selected = name == current
-                    val icon = if (isDefault) null else store.containerIcons[name]
-                    val iconBitmap = rememberItemBitmap(store, icon)
+                    val typeLabel = store.containerTypeLabel(name)
+                    val effectiveIcon = if (isDefault) null else store.containerEffectiveIcon(name)
+                    val iconBitmap = rememberItemBitmap(store, effectiveIcon)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         McButton(
-                            text = if (icon == null) "$name ($count)" else name,
+                            text = "$typeLabel ($count)",
                             onClick = { onSelect(name); onClose() },
                             modifier = Modifier.weight(1f),
-                            highlighted = selected,
-                            icon = iconBitmap
+                            highlighted = selected
                         )
                         if (!isDefault) {
                             McButton(
-                                "Icon",
-                                { iconTarget = name },
-                                Modifier.width(56.dp)
+                                text = if (iconBitmap == null) "+" else typeLabel,
+                                onClick = { iconTarget = name },
+                                modifier = Modifier.width(56.dp),
+                                icon = iconBitmap,
+                                iconDescription = typeLabel
                             )
-                        }
-                        if (!isDefault) {
                             val confirming = confirmDelete == name
                             McButton(
                                 if (confirming) "Sure?" else "X",
@@ -108,11 +111,14 @@ fun ContainerDialog(
                     }
                 }
 
-                McButton(
-                    "Add chest",
-                    { addingChest = true },
-                    Modifier.fillMaxWidth()
-                )
+                McText("Add a container", size = 14.dp)
+                ContainerType.entries.forEach { type ->
+                    McButton(
+                        "Add ${type.label.lowercase()}",
+                        { addingType = type },
+                        Modifier.fillMaxWidth()
+                    )
+                }
                 McButton("Done", onClose, Modifier.fillMaxWidth())
             }
         }
