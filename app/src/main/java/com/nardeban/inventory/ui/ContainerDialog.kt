@@ -73,9 +73,15 @@ private fun calculateContainerDropTarget(
     draggingIndex: Int,
     rows: List<ContainerRowBounds>,
     pointerY: Float,
-    viewportHeight: Int
+    viewportHeight: Int,
+    minimumTargetIndex: Int = 0
 ): ContainerDropTarget? {
-    if (containerCount <= 0 || draggingIndex !in 0 until containerCount || rows.isEmpty()) return null
+    if (
+        containerCount <= 0 ||
+        draggingIndex !in 0 until containerCount ||
+        rows.isEmpty() ||
+        minimumTargetIndex !in 0 until containerCount
+    ) return null
     val sortedRows = rows.sortedBy { it.top }
     val first = sortedRows.first()
     val last = sortedRows.last()
@@ -113,13 +119,18 @@ private fun calculateContainerDropTarget(
         }
     }
 
-    val targetIndex = (if (gap > draggingIndex) gap - 1 else gap)
-        .coerceIn(0, containerCount - 1)
-    // If the drop would not change the order, show the original row rather than a misleading gap.
-    val markerY = if (targetIndex == draggingIndex) {
-        sortedRows.firstOrNull { it.index == draggingIndex }?.top?.toFloat() ?: proposedMarkerY
-    } else {
-        proposedMarkerY
+    val rawTargetIndex = if (gap > draggingIndex) gap - 1 else gap
+    val targetIndex = rawTargetIndex.coerceIn(minimumTargetIndex, containerCount - 1)
+    val markerY = when {
+        // If the drop would not change the order, show the original row rather than a misleading gap.
+        targetIndex == draggingIndex ->
+            sortedRows.firstOrNull { it.index == draggingIndex }?.top?.toFloat() ?: proposedMarkerY
+        // If a fixed first row prevented the requested drop, show the actual permitted target.
+        targetIndex != rawTargetIndex ->
+            sortedRows.firstOrNull { it.index == targetIndex }?.top?.toFloat()
+                ?: sortedRows.firstOrNull { it.index == 0 }?.let { (it.top + it.height).toFloat() }
+                ?: proposedMarkerY
+        else -> proposedMarkerY
     }
     return ContainerDropTarget(targetIndex, markerY)
 }
@@ -177,6 +188,10 @@ fun ContainerDialog(
 
     fun updateDropTarget(position: Offset) {
         val name = draggingContainer ?: return
+        if (name.equals(DEFAULT_CONTAINER, ignoreCase = true)) {
+            dropTarget = null
+            return
+        }
         val snapshot = store.containers.toList()
         val draggingIndex = snapshot.indexOfFirst { it.equals(name, ignoreCase = true) }
         if (draggingIndex < 0) {
@@ -199,7 +214,9 @@ fun ContainerDialog(
             draggingIndex = draggingIndex,
             rows = rows,
             pointerY = pointerY,
-            viewportHeight = viewportHeight
+            viewportHeight = viewportHeight,
+            // Inventory always occupies index 0 and cannot be a drop destination.
+            minimumTargetIndex = 1
         )
     }
 
@@ -295,7 +312,7 @@ fun ContainerDialog(
                             )
                         }
                         McText(
-                            "Long-press and drag a container. Drop between rows or at either end; drag to an edge to scroll.",
+                            "Inventory stays first. Long-press and drag other containers; drop between rows or at either end; drag to an edge to scroll.",
                             size = 14.dp
                         )
                         if (showSort) {
@@ -337,7 +354,7 @@ fun ContainerDialog(
                                                         startOffset.y <= info.offset + info.size
                                                 }
                                                 val name = hit?.key as? String
-                                                if (name != null) {
+                                                if (name != null && !name.equals(DEFAULT_CONTAINER, ignoreCase = true)) {
                                                     draggingContainer = name
                                                     dragPos = startOffset
                                                     updateDropTarget(startOffset)

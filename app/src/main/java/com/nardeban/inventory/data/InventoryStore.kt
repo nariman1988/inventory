@@ -42,10 +42,19 @@ class InventoryStore(context: Context) {
         cleanOrphanImages()
     }
 
-    private fun ensureDefaultContainer() {
-        if (containers.none { it.equals(DEFAULT_CONTAINER, ignoreCase = true) }) {
+    /** Keeps the main Inventory present and fixed at index 0. Returns whether the order changed. */
+    private fun ensureDefaultContainer(): Boolean {
+        val index = containers.indexOfFirst { it.equals(DEFAULT_CONTAINER, ignoreCase = true) }
+        if (index < 0) {
             containers.add(0, DEFAULT_CONTAINER)
+            return true
         }
+        if (index > 0) {
+            val defaultContainer = containers.removeAt(index)
+            containers.add(0, defaultContainer)
+            return true
+        }
+        return false
     }
 
     private fun parseItems(arr: JSONArray): List<Item> {
@@ -88,7 +97,7 @@ class InventoryStore(context: Context) {
                 // ignore corrupted container list
             }
         }
-        ensureDefaultContainer()
+        val containerOrderChanged = ensureDefaultContainer()
 
         val raw = prefs.getString("items", null)
         if (raw != null) {
@@ -107,7 +116,7 @@ class InventoryStore(context: Context) {
         loadContainerIcons()
         loadContainerTypes()
         loadContainerModifiedAt()
-        if (normalizeSlots()) save()
+        if (normalizeSlots() || containerOrderChanged) save()
     }
 
     private fun loadContainerIcons() {
@@ -220,10 +229,21 @@ class InventoryStore(context: Context) {
 
     /** Persists a manual container order without changing modification timestamps. */
     fun reorderContainers(fromName: String, toName: String) {
-        if (fromName == toName) return
+        val orderChanged = ensureDefaultContainer()
+        if (
+            fromName == toName ||
+            fromName.equals(DEFAULT_CONTAINER, ignoreCase = true) ||
+            toName.equals(DEFAULT_CONTAINER, ignoreCase = true)
+        ) {
+            if (orderChanged) save()
+            return
+        }
         val fromIndex = containers.indexOfFirst { it.equals(fromName, ignoreCase = true) }
         val toIndex = containers.indexOfFirst { it.equals(toName, ignoreCase = true) }
-        if (fromIndex < 0 || toIndex < 0 || fromIndex == toIndex) return
+        if (fromIndex < 0 || toIndex < 0 || fromIndex == toIndex) {
+            if (orderChanged) save()
+            return
+        }
         val moving = containers.removeAt(fromIndex)
         containers.add(toIndex, moving)
         save()
@@ -234,12 +254,22 @@ class InventoryStore(context: Context) {
      * supports insertion between rows and at either end of the list.
      */
     fun moveContainerToIndex(name: String, targetIndex: Int) {
+        val orderChanged = ensureDefaultContainer()
+        if (name.equals(DEFAULT_CONTAINER, ignoreCase = true)) {
+            if (orderChanged) save()
+            return
+        }
         val fromIndex = containers.indexOfFirst { it.equals(name, ignoreCase = true) }
-        if (fromIndex < 0) return
+        if (fromIndex < 0) {
+            if (orderChanged) save()
+            return
+        }
         val moving = containers.removeAt(fromIndex)
-        val newIndex = targetIndex.coerceIn(0, containers.size)
+        // Index 0 is reserved for Inventory; all other containers can use every later index.
+        val newIndex = targetIndex.coerceIn(1, containers.size)
         if (newIndex == fromIndex) {
             containers.add(fromIndex, moving)
+            if (orderChanged) save()
             return
         }
         containers.add(newIndex, moving)
@@ -258,8 +288,13 @@ class InventoryStore(context: Context) {
     }
 
     fun sortContainers(mode: ContainerSortMode) {
-        if (mode == ContainerSortMode.MANUAL) return
-        val originalOrder = containers.toList()
+        val orderChanged = ensureDefaultContainer()
+        if (mode == ContainerSortMode.MANUAL) {
+            if (orderChanged) save()
+            return
+        }
+        val defaultName = containers.first { it.equals(DEFAULT_CONTAINER, ignoreCase = true) }
+        val originalOrder = containers.filterNot { it.equals(DEFAULT_CONTAINER, ignoreCase = true) }
         val ordered = when (mode) {
             ContainerSortMode.TIME_MODIFIED -> originalOrder.sortedWith(
                 compareByDescending<String> { modifiedAt(it) }.thenBy { originalOrder.indexOf(it) }
@@ -270,6 +305,7 @@ class InventoryStore(context: Context) {
             ContainerSortMode.MANUAL -> originalOrder
         }
         containers.clear()
+        containers.add(defaultName)
         containers.addAll(ordered)
         save()
     }
