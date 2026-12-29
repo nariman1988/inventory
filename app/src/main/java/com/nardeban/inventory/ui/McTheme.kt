@@ -31,7 +31,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -109,8 +111,31 @@ fun McText(
     val density = LocalDensity.current
     val fontSize = with(density) { size.toSp() }
     val off = with(density) { (size / 8).toPx() }
+    // Pixel Persian and Latin fonts have different glyph coverage. Style each run
+    // separately so digits and punctuation in mixed labels never fall back to the system font.
+    val styledText = remember(text) {
+        buildAnnotatedString {
+            if (text.isNotEmpty()) {
+                var runStart = 0
+                var persianRun = containsPersian(text[0].toString())
+                for (i in 1..text.length) {
+                    val nextPersian = i < text.length && containsPersian(text[i].toString())
+                    if (i == text.length || nextPersian != persianRun) {
+                        append(text.substring(runStart, i))
+                        addStyle(
+                            SpanStyle(fontFamily = if (persianRun) McFontFa else McFont),
+                            runStart,
+                            i
+                        )
+                        runStart = i
+                        persianRun = nextPersian
+                    }
+                }
+            }
+        }
+    }
     BasicText(
-        text = text,
+        text = styledText,
         modifier = modifier,
         maxLines = maxLines,
         overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
