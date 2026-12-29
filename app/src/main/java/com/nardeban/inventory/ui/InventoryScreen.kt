@@ -72,12 +72,13 @@ import kotlinx.coroutines.delay
 
 private const val TOTAL_SLOTS = DEFAULT_CONTAINER_SLOTS
 private const val TELEGRAM_URL = "https://t.me/IMMORTAL_MGS"
+private const val GITHUB_URL = "https://github.com/nariman1988/inventory"
 
-private fun openTelegram(context: Context) {
+private fun openLink(context: Context, url: String) {
     try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(TELEGRAM_URL)))
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     } catch (_: ActivityNotFoundException) {
-        Toast.makeText(context, "No app can open this Telegram link", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "No app can open this link", Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -470,21 +471,6 @@ fun InventoryScreen(store: InventoryStore) {
                                     maxLines = 1
                                 )
                             }
-                            McText(
-                                "@IMMORTAL_MGS",
-                                Modifier
-                                    .clickable {
-                                        Sounds.click()
-                                        openTelegram(context)
-                                    }
-                                    .padding(horizontal = 4.dp, vertical = 6.dp)
-                                    .semantics {
-                                        contentDescription = "Open Telegram chat with @IMMORTAL_MGS"
-                                    },
-                                size = 12.dp,
-                                color = Mc.ButtonHot,
-                                maxLines = 1
-                            )
                             if (undoItem != null) {
                                 McButton(
                                     "Undo",
@@ -498,6 +484,43 @@ fun InventoryScreen(store: InventoryStore) {
                             } else {
                                 McButton("Backup", { showBackup = true }, minHeight = 32.dp)
                             }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            McText(
+                                "@IMMORTAL_MGS",
+                                Modifier
+                                    .clickable {
+                                        Sounds.click()
+                                        openLink(context, TELEGRAM_URL)
+                                    }
+                                    .padding(vertical = 2.dp)
+                                    .semantics {
+                                        contentDescription = "Open Telegram chat with @IMMORTAL_MGS"
+                                    },
+                                size = 12.dp,
+                                color = Mc.ButtonHot,
+                                maxLines = 1
+                            )
+                            McText(
+                                "GitHub",
+                                Modifier
+                                    .clickable {
+                                        Sounds.click()
+                                        openLink(context, GITHUB_URL)
+                                    }
+                                    .padding(vertical = 2.dp)
+                                    .semantics {
+                                        contentDescription = "Open inventory project on GitHub"
+                                    },
+                                size = 12.dp,
+                                color = Mc.ButtonHot,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
