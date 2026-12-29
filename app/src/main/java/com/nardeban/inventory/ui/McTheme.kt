@@ -6,8 +6,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.heightIn
@@ -179,7 +181,9 @@ fun McButton(
     size: Dp = 16.dp,
     minHeight: Dp = 40.dp,
     maxLines: Int = 1,
-    icon: ImageBitmap? = null
+    icon: ImageBitmap? = null,
+    iconDescription: String? = null,
+    showTextWithIcon: Boolean = false
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -196,10 +200,30 @@ fun McButton(
             .padding(horizontal = 10.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
-        if (icon != null) {
+        if (icon != null && showTextWithIcon) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                McText(
+                    text, Modifier.weight(1f), size = size,
+                    color = if (enabled) Color.White else Color(0xFF9A9A9A),
+                    shadow = enabled,
+                    maxLines = maxLines
+                )
+                Image(
+                    bitmap = icon,
+                    contentDescription = iconDescription ?: text,
+                    modifier = Modifier.size(32.dp),
+                    contentScale = ContentScale.Fit,
+                    filterQuality = FilterQuality.None
+                )
+            }
+        } else if (icon != null) {
             Image(
                 bitmap = icon,
-                contentDescription = text,
+                contentDescription = iconDescription ?: text,
                 modifier = Modifier.size(32.dp),
                 contentScale = ContentScale.Fit,
                 filterQuality = FilterQuality.None

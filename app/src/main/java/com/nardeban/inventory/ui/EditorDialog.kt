@@ -56,6 +56,8 @@ fun EditorDialog(
     onClose: () -> Unit
 ) {
     val original = target.item
+    val containerName = original?.container ?: target.defaultContainer
+    val containerFull = original == null && store.nextFreeSlot(containerName) < 0
     var name by remember { mutableStateOf(original?.name ?: "") }
     var category by remember { mutableStateOf(original?.category ?: target.defaultCategory ?: "") }
     var countText by remember { mutableStateOf((original?.count ?: 1).toString()) }
@@ -230,6 +232,12 @@ fun EditorDialog(
                     McButton("MAX", { setCount(MAX_STACK) }, Modifier.weight(1f), enabled = count < MAX_STACK)
                 }
 
+                if (containerFull) {
+                    McText(
+                        "This container is full (${store.containerSlotLimit(containerName)} slots).",
+                        size = 14.dp
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     McButton(
                         "Save",
@@ -250,7 +258,7 @@ fun EditorDialog(
                             onClose()
                         },
                         Modifier.weight(1f),
-                        enabled = name.isNotBlank()
+                        enabled = name.isNotBlank() && !containerFull
                     )
                     McButton("Cancel", { cancel() }, Modifier.weight(1f))
                 }

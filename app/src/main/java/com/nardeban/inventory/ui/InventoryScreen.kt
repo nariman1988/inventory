@@ -59,11 +59,12 @@ import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import com.nardeban.inventory.audio.Sounds
 import com.nardeban.inventory.data.DEFAULT_CONTAINER
+import com.nardeban.inventory.data.DEFAULT_CONTAINER_SLOTS
 import com.nardeban.inventory.data.InventoryStore
 import com.nardeban.inventory.data.Item
 import kotlinx.coroutines.delay
 
-private const val TOTAL_SLOTS = 256
+private const val TOTAL_SLOTS = DEFAULT_CONTAINER_SLOTS
 
 /** Grid ordering, cycled with the Sort button. */
 private enum class SortMode(val label: String) {
@@ -197,13 +198,11 @@ fun InventoryScreen(store: InventoryStore) {
 
     // Keep selectedContainer valid if it was removed
     val container = if (selectedContainer in store.containers) selectedContainer else DEFAULT_CONTAINER
+    val isDefaultContainer = container.equals(DEFAULT_CONTAINER, ignoreCase = true)
     val containerItems = store.items.filter { it.container == container }
-    val containerIcon = if (container.equals(DEFAULT_CONTAINER, ignoreCase = true)) {
-        null
-    } else {
-        store.containerIcons[container]
-    }
+    val containerIcon = if (isDefaultContainer) null else store.containerEffectiveIcon(container)
     val containerIconBitmap = rememberItemBitmap(store, containerIcon)
+    val containerTypeLabel = store.containerTypeLabel(container)
 
     val categories = containerItems.map { it.category }.distinct().sortedBy { it.lowercase() }
     val counts = containerItems.groupingBy { it.category }.eachCount()
@@ -269,11 +268,13 @@ fun InventoryScreen(store: InventoryStore) {
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             McButton(
-                                container,
+                                containerTypeLabel,
                                 { showContainers = true },
                                 Modifier.weight(1f),
                                 minHeight = 32.dp,
-                                icon = containerIconBitmap
+                                icon = containerIconBitmap,
+                                iconDescription = containerTypeLabel,
+                                showTextWithIcon = true
                             )
                             McButton(
                                 sort.label,
@@ -297,10 +298,14 @@ fun InventoryScreen(store: InventoryStore) {
                         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                             val cols = 8
                             val slotSize = maxWidth / cols
-                            // full-size inventory for "All", a compact grid for one category
-                            val minRows = if (tab == null) TOTAL_SLOTS / cols else 6
-                            val maxSlot = if (canReorder) (containerItems.maxOfOrNull { it.slot } ?: -1) else (shown.size - 1)
-                            val rows = maxOf((maxSlot + 1 + cols - 1) / cols, minRows)
+                            val maxItemSlot = containerItems.maxOfOrNull { it.slot } ?: -1
+                            // Custom containers show exactly their type's slot count, including a partial last row.
+                            val slotCount = when {
+                                !isDefaultContainer -> store.containerSlotLimit(container)
+                                canReorder -> maxOf(TOTAL_SLOTS, maxItemSlot + 1)
+                                tab == null -> maxOf(TOTAL_SLOTS, shown.size)
+                                else -> maxOf(shown.size, 6 * cols)
+                            }
 
                             val currentShown by rememberUpdatedState(shown)
                             val currentSlotMap by rememberUpdatedState(slotMap)
@@ -380,7 +385,7 @@ fun InventoryScreen(store: InventoryStore) {
                                     }
                             ) {
                                 items(
-                                    count = rows * cols,
+                                    count = slotCount,
                                     key = { index ->
                                         val item = if (canReorder) slotMap[index] else shown.getOrNull(index)
                                         item?.id ?: "empty_$index"
