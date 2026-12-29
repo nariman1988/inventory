@@ -236,8 +236,12 @@ fun InventoryScreen(store: InventoryStore) {
             SortMode.COUNT -> matching.sortedByDescending { it.count }
         }
     }
-    val canReorder = sort == SortMode.DEFAULT && q.isEmpty() && tab == null
-    val slotMap = if (canReorder) containerItems.associateBy { it.slot } else emptyMap()
+    // Manual mode keeps real slot positions, including gaps, in both All and category tabs.
+    // Search and explicit name/count sorting intentionally use compact result lists.
+    val useSlotLayout = sort == SortMode.DEFAULT && q.isEmpty()
+    val canReorder = useSlotLayout && tab == null
+    val slotMap = if (useSlotLayout) containerItems.associateBy { it.slot } else emptyMap()
+    val visibleSlotMap = if (useSlotLayout) shown.associateBy { it.slot } else emptyMap()
     val detailItem = detailId?.let { id -> store.items.firstOrNull { it.id == id } }
     val totalItems = containerItems.sumOf { it.count }
 
@@ -315,17 +319,24 @@ fun InventoryScreen(store: InventoryStore) {
                         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                             val cols = 8
                             val slotSize = maxWidth / cols
-                            val maxItemSlot = containerItems.maxOfOrNull { it.slot } ?: -1
+                            val maxItemSlot = if (useSlotLayout) {
+                                shown.maxOfOrNull { it.slot } ?: -1
+                            } else {
+                                containerItems.maxOfOrNull { it.slot } ?: -1
+                            }
                             // Custom containers show exactly their type's slot count, including a partial last row.
                             val slotCount = when {
                                 !isDefaultContainer -> store.containerSlotLimit(container)
-                                canReorder -> maxOf(TOTAL_SLOTS, maxItemSlot + 1)
+                                useSlotLayout && tab == null -> maxOf(TOTAL_SLOTS, maxItemSlot + 1)
+                                useSlotLayout -> maxOf(6 * cols, maxItemSlot + 1)
                                 tab == null -> maxOf(TOTAL_SLOTS, shown.size)
                                 else -> maxOf(shown.size, 6 * cols)
                             }
 
                             val currentShown by rememberUpdatedState(shown)
                             val currentSlotMap by rememberUpdatedState(slotMap)
+                            val currentVisibleSlotMap by rememberUpdatedState(visibleSlotMap)
+                            val currentUseSlotLayout by rememberUpdatedState(useSlotLayout)
                             val currentCanReorder by rememberUpdatedState(canReorder)
                             val currentTab by rememberUpdatedState(tab)
                             val currentContainer by rememberUpdatedState(container)
@@ -341,7 +352,7 @@ fun InventoryScreen(store: InventoryStore) {
                             }
 
                             fun itemAtIndex(idx: Int): Item? =
-                                if (currentCanReorder) currentSlotMap[idx] else currentShown.getOrNull(idx)
+                                if (currentUseSlotLayout) currentVisibleSlotMap[idx] else currentShown.getOrNull(idx)
 
                             fun itemAtPosition(pos: Offset): Item? =
                                 indexAtPosition(pos)?.let { itemAtIndex(it) }
@@ -356,16 +367,19 @@ fun InventoryScreen(store: InventoryStore) {
                                             onTap = { tapOffset ->
                                                 val idx = indexAtPosition(tapOffset) ?: return@detectTapGestures
                                                 val item = itemAtIndex(idx)
-                                                Sounds.click()
-                                                if (item == null) {
+                                                val hiddenOccupant = item == null &&
+                                                    currentUseSlotLayout && currentSlotMap[idx] != null
+                                                if (item != null) {
+                                                    Sounds.click()
+                                                    detailId = item.id
+                                                } else if (!hiddenOccupant) {
+                                                    Sounds.click()
                                                     editor = EditorTarget(
                                                         item = null,
                                                         defaultCategory = currentTab,
                                                         defaultContainer = currentContainer,
-                                                        defaultSlot = if (currentCanReorder) idx else -1
+                                                        defaultSlot = if (currentUseSlotLayout) idx else -1
                                                     )
-                                                } else {
-                                                    detailId = item.id
                                                 }
                                             }
                                         )
@@ -404,15 +418,15 @@ fun InventoryScreen(store: InventoryStore) {
                                 items(
                                     count = slotCount,
                                     key = { index ->
-                                        val item = if (canReorder) slotMap[index] else shown.getOrNull(index)
+                                        val item = if (useSlotLayout) visibleSlotMap[index] else shown.getOrNull(index)
                                         item?.id ?: "empty_$index"
                                     },
                                     contentType = { index ->
-                                        val item = if (canReorder) slotMap[index] else shown.getOrNull(index)
+                                        val item = if (useSlotLayout) visibleSlotMap[index] else shown.getOrNull(index)
                                         if (item != null) "item" else "empty"
                                     }
                                 ) { index ->
-                                    val item = if (canReorder) slotMap[index] else shown.getOrNull(index)
+                                    val item = if (useSlotLayout) visibleSlotMap[index] else shown.getOrNull(index)
                                     val isDragging = item != null && item.id == draggingId
                                     McSlot(
                                         Modifier
