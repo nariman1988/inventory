@@ -121,9 +121,12 @@ fun McText(
                 for (i in 1..text.length) {
                     val nextPersian = i < text.length && containsPersian(text[i].toString())
                     if (i == text.length || nextPersian != persianRun) {
-                        withStyle(SpanStyle(fontFamily = if (persianRun) McFontFa else McFont)) {
-                            append(text.substring(runStart, i))
-                        }
+                        append(text.substring(runStart, i))
+                        addStyle(
+                            SpanStyle(fontFamily = if (persianRun) McFontFa else McFont),
+                            runStart,
+                            i
+                        )
                         runStart = i
                         persianRun = nextPersian
                     }
