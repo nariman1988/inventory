@@ -42,7 +42,9 @@ fun ChestIconDialog(
     onClose: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    val defaultIcons = remember { store.defaultIcons() }
+    val defaultIcons = remember(containerType) {
+        (listOfNotNull(store.defaultContainerIcon(containerType)) + store.defaultIcons()).distinct()
+    }
     var showPresets by remember { mutableStateOf(false) }
     var pendingCrop by remember { mutableStateOf<Bitmap?>(null) }
     var message by remember { mutableStateOf("") }

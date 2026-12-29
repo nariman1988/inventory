@@ -35,6 +35,7 @@ class InventoryStore(context: Context) {
     val containerIcons = mutableStateMapOf<String, String>()
     /** Container type metadata; old containers without an entry default to Chest. */
     val containerTypes = mutableStateMapOf<String, ContainerType>()
+    private val containerModifiedAt = mutableStateMapOf<String, Long>()
 
     init {
         load()
@@ -72,6 +73,7 @@ class InventoryStore(context: Context) {
         items.clear()
         containerIcons.clear()
         containerTypes.clear()
+        containerModifiedAt.clear()
         val rawContainers = prefs.getString("containers", null)
         if (rawContainers != null) {
             try {
@@ -104,6 +106,7 @@ class InventoryStore(context: Context) {
         }
         loadContainerIcons()
         loadContainerTypes()
+        loadContainerModifiedAt()
         if (normalizeSlots()) save()
     }
 
@@ -146,6 +149,26 @@ class InventoryStore(context: Context) {
         }
     }
 
+    private fun loadContainerModifiedAt() {
+        val raw = prefs.getString("container_modified_at", null)
+        if (raw != null) {
+            try {
+                val obj = JSONObject(raw)
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val savedName = keys.next()
+                    val name = containers.firstOrNull { it.equals(savedName, ignoreCase = true) } ?: continue
+                    containerModifiedAt[name] = obj.optLong(savedName, 0L)
+                }
+            } catch (_: Exception) {
+                // Missing timestamps simply keep the existing order when sorting by time.
+            }
+        }
+        containers.forEach { name ->
+            if (!containerModifiedAt.containsKey(name)) containerModifiedAt[name] = 0L
+        }
+    }
+
     fun containerType(name: String): ContainerType {
         val actualName = containers.firstOrNull { it.equals(name, ignoreCase = true) } ?: name
         return containerTypes[actualName] ?: ContainerType.fromName(actualName)
@@ -183,6 +206,55 @@ class InventoryStore(context: Context) {
         if (name.equals(DEFAULT_CONTAINER, ignoreCase = true)) return null
         val actualName = containers.firstOrNull { it.equals(name, ignoreCase = true) } ?: return null
         return containerIcons[actualName] ?: defaultContainerIcon(containerType(actualName))
+    }
+
+    private fun touchContainer(name: String) {
+        val actualName = containers.firstOrNull { it.equals(name, ignoreCase = true) } ?: return
+        containerModifiedAt[actualName] = System.currentTimeMillis()
+    }
+
+    private fun modifiedAt(name: String): Long {
+        val actualName = containers.firstOrNull { it.equals(name, ignoreCase = true) } ?: return 0L
+        return containerModifiedAt[actualName] ?: 0L
+    }
+
+    /** Persists a manual container order without changing modification timestamps. */
+    fun reorderContainers(fromName: String, toName: String) {
+        if (fromName == toName) return
+        val fromIndex = containers.indexOfFirst { it.equals(fromName, ignoreCase = true) }
+        val toIndex = containers.indexOfFirst { it.equals(toName, ignoreCase = true) }
+        if (fromIndex < 0 || toIndex < 0 || fromIndex == toIndex) return
+        val moving = containers.removeAt(fromIndex)
+        containers.add(toIndex, moving)
+        save()
+    }
+
+    private fun defaultContainerRank(name: String): Int {
+        if (name.equals(DEFAULT_CONTAINER, ignoreCase = true)) return 0
+        return when (containerType(name)) {
+            ContainerType.CHEST -> 1
+            ContainerType.DOUBLE_CHEST -> 2
+            ContainerType.BARREL -> 3
+            ContainerType.ENDER_CHEST -> 4
+            ContainerType.SHULKER_BOX -> 5
+        }
+    }
+
+    fun sortContainers(mode: ContainerSortMode) {
+        if (mode == ContainerSortMode.MANUAL) return
+        val originalOrder = containers.toList()
+        val ordered = when (mode) {
+            ContainerSortMode.TIME_MODIFIED -> originalOrder.sortedWith(
+                compareByDescending<String> { modifiedAt(it) }.thenBy { originalOrder.indexOf(it) }
+            )
+            ContainerSortMode.DEFAULT_LAYOUT -> originalOrder.sortedWith(
+                compareBy<String> { defaultContainerRank(it) }.thenBy { originalOrder.indexOf(it) }
+            )
+            ContainerSortMode.MANUAL -> originalOrder
+        }
+        containers.clear()
+        containers.addAll(ordered)
+        save()
     }
 
     private fun firstFreeSlot(used: Set<Int>, limit: Int): Int {
@@ -290,12 +362,19 @@ class InventoryStore(context: Context) {
         return obj
     }
 
+    private fun serializeContainerModifiedAt(): JSONObject {
+        val obj = JSONObject()
+        containers.forEach { name -> obj.put(name, modifiedAt(name)) }
+        return obj
+    }
+
     private fun save() {
         prefs.edit()
             .putString("items", serializeItems().toString())
             .putString("containers", serializeContainers().toString())
             .putString("container_icons", serializeContainerIcons().toString())
             .putString("container_types", serializeContainerTypes().toString())
+            .putString("container_modified_at", serializeContainerModifiedAt().toString())
             .apply()
     }
 
@@ -306,6 +385,7 @@ class InventoryStore(context: Context) {
         if (existing != null) return existing
         containers.add(trimmed)
         containerTypes[trimmed] = type ?: ContainerType.fromName(trimmed)
+        touchContainer(trimmed)
         save()
         return trimmed
     }
@@ -314,8 +394,9 @@ class InventoryStore(context: Context) {
     fun addChest(icon: String?, type: ContainerType = ContainerType.CHEST): String? {
         val base = when (type) {
             ContainerType.CHEST -> "Chest"
-            ContainerType.BARREL -> "Barrel"
             ContainerType.DOUBLE_CHEST -> "Double Chest"
+            ContainerType.BARREL -> "Barrel"
+            ContainerType.ENDER_CHEST -> "Ender Chest"
             ContainerType.SHULKER_BOX -> "Shulker Box"
         }
         var number = 1
@@ -325,6 +406,7 @@ class InventoryStore(context: Context) {
                 containers.add(candidate)
                 containerTypes[candidate] = type
                 if (!icon.isNullOrBlank()) containerIcons[candidate] = icon
+                touchContainer(candidate)
                 save()
                 return candidate
             }
@@ -338,6 +420,7 @@ class InventoryStore(context: Context) {
         val oldIcon = containerIcons[actualName]
         val newIcon = icon?.takeIf { it.isNotBlank() }
         if (newIcon == null) containerIcons.remove(actualName) else containerIcons[actualName] = newIcon
+        touchContainer(actualName)
         save()
         if (oldIcon != null && oldIcon != newIcon) deleteImageIfUnused(oldIcon)
     }
@@ -349,6 +432,7 @@ class InventoryStore(context: Context) {
         containers.remove(actualName)
         containerIcons.remove(actualName)
         containerTypes.remove(actualName)
+        containerModifiedAt.remove(actualName)
         for (i in items.indices) {
             if (items[i].container.equals(actualName, ignoreCase = true)) {
                 val slot = nextFreeSlot(DEFAULT_CONTAINER)
@@ -356,6 +440,7 @@ class InventoryStore(context: Context) {
             }
         }
         normalizeSlots()
+        touchContainer(DEFAULT_CONTAINER)
         save()
         if (oldIcon != null) deleteImageIfUnused(oldIcon)
     }
@@ -389,13 +474,16 @@ class InventoryStore(context: Context) {
         } else {
             items.add(withSlot)
         }
+        touchContainer(containerName)
         if (oldImage != null && oldImage != withSlot.imageFile) deleteImageIfUnused(oldImage)
         save()
     }
 
     fun delete(id: String) {
-        val oldImage = items.firstOrNull { it.id == id }?.imageFile
+        val oldItem = items.firstOrNull { it.id == id }
+        val oldImage = oldItem?.imageFile
         items.removeAll { it.id == id }
+        if (oldItem != null) touchContainer(oldItem.container)
         if (oldImage != null) deleteImageIfUnused(oldImage)
         save()
     }
@@ -405,6 +493,7 @@ class InventoryStore(context: Context) {
         val idx = items.indexOfFirst { it.id == id }
         if (idx < 0) return null
         val removed = items.removeAt(idx)
+        touchContainer(removed.container)
         save()
         return removed
     }
@@ -417,6 +506,7 @@ class InventoryStore(context: Context) {
         if (items.none { it.id == item.id }) {
             items.add(item)
             normalizeSlots()
+            touchContainer(item.container)
             save()
         }
     }
@@ -435,6 +525,7 @@ class InventoryStore(context: Context) {
             items[otherIdx] = other.copy(slot = moving.slot)
         }
         items[fromIdx] = moving.copy(slot = targetSlot)
+        touchContainer(moving.container)
         save()
     }
 
@@ -446,6 +537,7 @@ class InventoryStore(context: Context) {
         if (fromIdx < 0 || toIdx < 0) return
         val moved = items.removeAt(fromIdx)
         items.add(toIdx, moved)
+        touchContainer(moved.container)
         save()
     }
 
@@ -585,6 +677,7 @@ class InventoryStore(context: Context) {
                         .put("containers", serializeContainers())
                         .put("containerIcons", serializeContainerIcons())
                         .put("containerTypes", serializeContainerTypes())
+                        .put("containerModifiedAt", serializeContainerModifiedAt())
                         .put("items", serializeItems())
                     zip.putNextEntry(ZipEntry("inventory.json"))
                     zip.write(root.toString().toByteArray())
@@ -641,11 +734,13 @@ class InventoryStore(context: Context) {
             val restoredContainers = mutableListOf<String>()
             var iconData: JSONObject? = null
             var typeData: JSONObject? = null
+            var modifiedData: JSONObject? = null
             val arr: JSONArray
             if (data.startsWith("{")) {
                 val root = JSONObject(data)
                 iconData = root.optJSONObject("containerIcons")
                 typeData = root.optJSONObject("containerTypes")
+                modifiedData = root.optJSONObject("containerModifiedAt")
                 val cArr = root.optJSONArray("containers")
                 if (cArr != null) {
                     for (i in 0 until cArr.length()) {
@@ -704,6 +799,15 @@ class InventoryStore(context: Context) {
             restoredContainers.filterNot { it.equals(DEFAULT_CONTAINER, ignoreCase = true) }.forEach { name ->
                 if (restoredTypes[name] == null) restoredTypes[name] = ContainerType.fromName(name)
             }
+            val restoredModifiedAt = mutableMapOf<String, Long>()
+            modifiedData?.let { times ->
+                val keys = times.keys()
+                while (keys.hasNext()) {
+                    val savedName = keys.next()
+                    val name = restoredContainers.firstOrNull { it.equals(savedName, ignoreCase = true) } ?: continue
+                    restoredModifiedAt[name] = times.optLong(savedName, 0L)
+                }
+            }
             containers.clear()
             containers.addAll(restoredContainers)
             ensureDefaultContainer()
@@ -711,6 +815,11 @@ class InventoryStore(context: Context) {
             restoredIcons.forEach { (name, icon) -> containerIcons[name] = icon }
             containerTypes.clear()
             restoredTypes.forEach { (name, type) -> containerTypes[name] = type }
+            containerModifiedAt.clear()
+            restoredModifiedAt.forEach { (name, time) -> containerModifiedAt[name] = time }
+            containers.forEach { name ->
+                if (!containerModifiedAt.containsKey(name)) containerModifiedAt[name] = 0L
+            }
             items.clear()
             items.addAll(restored)
             normalizeSlots()

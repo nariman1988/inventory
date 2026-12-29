@@ -11,8 +11,9 @@ enum class ContainerType(
     val iconName: String
 ) {
     CHEST("chest", "Chest", 27, "chest"),
-    BARREL("barrel", "Barrel", 27, "barrel"),
     DOUBLE_CHEST("double_chest", "Double chest", 54, "double_chest"),
+    BARREL("barrel", "Barrel", 27, "barrel"),
+    ENDER_CHEST("ender_chest", "Ender chest", 27, "ender_chest"),
     SHULKER_BOX("shulker_box", "Shulker box", 27, "shulker_box");
 
     companion object {
@@ -26,8 +27,9 @@ enum class ContainerType(
         fun fromName(value: String): ContainerType {
             val normalized = value.trim().lowercase().replace('-', '_').replace(' ', '_')
             return when (normalized) {
-                "barrel" -> BARREL
                 "double_chest", "doublechest" -> DOUBLE_CHEST
+                "barrel" -> BARREL
+                "ender_chest", "enderchest", "ender" -> ENDER_CHEST
                 "shulker_box", "shulkerbox", "shulker", "chunker" -> SHULKER_BOX
                 else -> CHEST
             }
@@ -37,13 +39,20 @@ enum class ContainerType(
             val normalized = value.trim().lowercase().replace('-', '_').replace(' ', '_')
             return when (normalized) {
                 "chest" -> CHEST
-                "barrel" -> BARREL
                 "double_chest", "doublechest" -> DOUBLE_CHEST
+                "barrel" -> BARREL
+                "ender_chest", "enderchest", "ender" -> ENDER_CHEST
                 "shulker_box", "shulkerbox", "shulker", "chunker" -> SHULKER_BOX
                 else -> null
             }
         }
     }
+}
+
+enum class ContainerSortMode {
+    MANUAL,
+    TIME_MODIFIED,
+    DEFAULT_LAYOUT
 }
 
 data class Item(
