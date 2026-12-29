@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.layout.ContentScale
@@ -124,15 +126,24 @@ fun ChestIconDialog(
                     },
                     size = 14.dp
                 )
-                if (currentBitmap != null) {
-                    McSlot(Modifier.size(72.dp)) {
-                        Image(
-                            bitmap = currentBitmap,
-                            contentDescription = "Current chest icon",
-                            modifier = Modifier.fillMaxSize().padding(8.dp),
-                            contentScale = ContentScale.Fit,
-                            filterQuality = FilterQuality.None
-                        )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    McText(containerType.label, Modifier.weight(1f))
+                    if (currentBitmap != null) {
+                        McSlot(Modifier.size(72.dp)) {
+                            Image(
+                                bitmap = currentBitmap,
+                                contentDescription = "Current ${containerType.label} icon",
+                                modifier = Modifier.fillMaxSize().padding(8.dp),
+                                contentScale = ContentScale.Fit,
+                                filterQuality = FilterQuality.None
+                            )
+                        }
+                    } else {
+                        McText("+", size = 32.dp)
                     }
                 }
                 McButton("Default icons", { showPresets = true }, Modifier.fillMaxWidth())

@@ -299,13 +299,13 @@ class InventoryStore(context: Context) {
             .apply()
     }
 
-    fun addContainer(name: String, type: ContainerType = ContainerType.CHEST): String? {
+    fun addContainer(name: String, type: ContainerType? = null): String? {
         val trimmed = name.trim().take(24)
         if (trimmed.isEmpty()) return null
         val existing = containers.firstOrNull { it.equals(trimmed, ignoreCase = true) }
         if (existing != null) return existing
         containers.add(trimmed)
-        containerTypes[trimmed] = type
+        containerTypes[trimmed] = type ?: ContainerType.fromName(trimmed)
         save()
         return trimmed
     }
