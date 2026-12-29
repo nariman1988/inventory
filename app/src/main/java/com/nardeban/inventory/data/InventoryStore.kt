@@ -418,7 +418,7 @@ class InventoryStore(context: Context) {
         }
         var number = 1
         while (true) {
-            val candidate = "$base $number"
+            val candidate = if (number == 1) base else "$base $number"
             if (containers.none { it.equals(candidate, ignoreCase = true) }) {
                 containers.add(candidate)
                 containerTypes[candidate] = type
