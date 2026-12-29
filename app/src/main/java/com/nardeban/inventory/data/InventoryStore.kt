@@ -229,6 +229,23 @@ class InventoryStore(context: Context) {
         save()
     }
 
+    /**
+     * Moves a container to its final index after removal. Unlike [reorderContainers], this
+     * supports insertion between rows and at either end of the list.
+     */
+    fun moveContainerToIndex(name: String, targetIndex: Int) {
+        val fromIndex = containers.indexOfFirst { it.equals(name, ignoreCase = true) }
+        if (fromIndex < 0) return
+        val moving = containers.removeAt(fromIndex)
+        val newIndex = targetIndex.coerceIn(0, containers.size)
+        if (newIndex == fromIndex) {
+            containers.add(fromIndex, moving)
+            return
+        }
+        containers.add(newIndex, moving)
+        save()
+    }
+
     private fun defaultContainerRank(name: String): Int {
         if (name.equals(DEFAULT_CONTAINER, ignoreCase = true)) return 0
         return when (containerType(name)) {
